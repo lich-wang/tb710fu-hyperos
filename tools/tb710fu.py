@@ -28,7 +28,7 @@ user confirms the printed plan.
 
 Options: --loader FILE (9008 firehose programmer; default work/firehose/*, else the repository copy), --serial (adb), --no-firmware
 (skip the firmware fingerprint, faster), --no-reset (stay in 9008 afterwards).
-Python 3.8+, standard library only; 9008 needs bkerler/edl (`pip install edlclient`, or $EDL).
+Python 3.8+, standard library only; 9008 needs bkerler/edl at sources.EDL_COMMIT (see docs/testing.md, or $EDL).
 """
 import argparse, json, os, sys, time
 

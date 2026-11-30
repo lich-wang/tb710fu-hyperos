@@ -42,8 +42,8 @@ export JAVA_HOME="$(brew --prefix openjdk)/libexec/openjdk.jdk/Contents/Home" PA
 brew install --cask android-commandlinetools && sdkmanager "build-tools;36.0.0"
 # Debian / Ubuntu
 sudo apt install e2fsprogs erofs-utils lz4 7zip python3 python3-venv gh default-jre-headless apktool zipalign apksigner
-# edl（两边一样）
-python3 -m venv tools/venv && tools/venv/bin/pip install git+https://github.com/bkerler/edl
+# edl（两边一样；固定在真机验证过的提交，较新的版本连接 9008 加载器会出错，见 #80）
+python3 -m venv tools/venv && tools/venv/bin/pip install git+https://github.com/bkerler/edl@1cda1a616748d608667b2d13b73a28d3197ceb45
 ```
 
 ### Windows（WSL2，还没有人实测过）

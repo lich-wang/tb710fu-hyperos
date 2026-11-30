@@ -7,7 +7,7 @@ Both expose the same small interface used by the check:
   read_range(name, offset, length) -> bytes
 Nothing here writes to the device.
 """
-import glob, hashlib, os, platform, re, shlex, shutil, subprocess, tempfile
+import glob, hashlib, json, os, platform, re, shlex, shutil, subprocess, tempfile
 
 from . import layout
 
@@ -32,6 +32,27 @@ def sha256(data):
 
 
 # ---------------------------------------------------------------- 9008
+
+# bkerler/edl commit tested on the reference tablet with the loaders above (#80). Later commits are untested;
+# 2ce7cf2 crashes on this loader's nop reply ("Chip serial num (0x0) Chip ID (0x0)").
+EDL_COMMIT = '1cda1a616748d608667b2d13b73a28d3197ceb45'
+EDL_INSTALL = f'tools/venv/bin/pip install --force-reinstall git+https://github.com/bkerler/edl@{EDL_COMMIT}'
+
+
+def edl_commit(edl):
+    """Commit pip recorded for the edlclient next to this edl (a git install), or None when unknown."""
+    path = shutil.which(edl) if os.sep not in edl else edl
+    if not path:
+        return None
+    venv = os.path.dirname(os.path.dirname(os.path.abspath(path)))     # <venv>/bin/edl
+    for f in glob.glob(os.path.join(venv, 'lib', 'python*', 'site-packages', 'edlclient-*.dist-info', 'direct_url.json')):
+        try:
+            with open(f) as fh:
+                return json.load(fh).get('vcs_info', {}).get('commit_id')
+        except (OSError, ValueError):
+            return None
+    return None
+
 
 def edl_bin():
     e = os.environ.get('EDL')
@@ -161,7 +182,7 @@ class EdlSource:
             p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace',
                                timeout=1800, cwd=os.path.dirname(os.path.abspath(self.logfile)))
         except FileNotFoundError:
-            raise SourceError('找不到 edl。安装 bkerler/edl（pip install edlclient），或用 $EDL 指定。')
+            raise SourceError(f'找不到 edl。python3 -m venv tools/venv && {EDL_INSTALL}，或用 $EDL 指定。')
         out = p.stdout
         with open(self.logfile, 'a') as f:
             f.write(f'\n$ {" ".join(cmd)}\n{out}')
