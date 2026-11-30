@@ -92,6 +92,10 @@ def edl_command():
     return [py, EDL_LAUNCH] if py else [edl]
 
 
+EDL_DIRECT_NOTE = ('edl_launch: 直接运行 edl（{edl} 不是带固定 Python 解释器的 pip 脚本），'
+                   '没有延长写入后等平板确认的时间（#82）')
+
+
 def edl_bin():
     e = os.environ.get('EDL')
     if e:
@@ -223,6 +227,8 @@ class EdlSource:
             raise SourceError(f'找不到 edl。安装：{edl_install_hint()}')
         out = p.stdout
         with open(self.logfile, 'a') as f:
+            if cmd[1] != EDL_LAUNCH:        # edl_command() fell back to running edl itself
+                f.write('\n' + EDL_DIRECT_NOTE.format(edl=cmd[0]))
             f.write(f'\n$ {" ".join(cmd)}\n{out}')
         bad = [l for l in out.splitlines() if re.search(r"Error:|doesn't exist|\bfailed\b|\bNAK\b", l)
                and not re.search(r"USBError|Couldn't detect", l)]

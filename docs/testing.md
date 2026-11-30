@@ -52,7 +52,7 @@ Windows 上不能直接运行：构建要 Linux 的 e2fsprogs / erofs-utils，�
 WSL2 里就是一个真正的 Ubuntu，构建和 Linux 完全一样；9008 设备用微软推荐的 [usbipd-win](https://github.com/dorssel/usbipd-win) 挂进 WSL。
 这条路**还没有人在真机上走通过**，第一次用请照常提刷机报告，写明是 WSL2。
 第一位测试者（#79）只读的步骤都过了，但写第一个分区时报 `Error:{}`。推断是 usbip 转发的延迟让平板的确认来得比 edl 默认的约 4 秒晚：
-工具现在经 `tools/tb/edl_launch.py` 启动 edl，写完后最多等 60 秒（#82），修复后还没在 WSL2 上验证过。
+工具现在经 `tools/tb/edl_launch.py` 启动 edl，写完后要连续约 60 秒收不到任何数据才放弃等待（可用 `TB_EDL_ACK_TIMEOUT` 调整，#82），修复后还没在 WSL2 上验证过。
 有原生 Linux 或 Mac 的话，写入（`flash`、`restore`）优先在它们上面做。
 
 1. 装 WSL2 和 Ubuntu（管理员 PowerShell）：`wsl --install -d Ubuntu-24.04`，重启后打开 Ubuntu 设好用户名。

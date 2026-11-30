@@ -5,11 +5,11 @@ Standard library plus the edlclient installed next to that interpreter; nothing 
 
 edl's firehose.wait_for_data() gives up after four empty reads (about 4.4 s in all). Behind usbip (WSL2 +
 usbipd-win) the last megabytes of a write can still be queued on the Windows side when edl has handed them
-over, so the loader's ACK arrives later than that and edl reports `Error:{}`. Here the wait is bounded by
-time instead (TB_EDL_ACK_TIMEOUT seconds, default 60); an answer that arrives quickly is returned exactly as
-before. If edlclient does not look as expected, edl runs unchanged.
+over, so the loader's ACK arrives later than that and edl reports `Error:{}`. Here edl stops waiting only
+after TB_EDL_ACK_TIMEOUT seconds (default 60) in a row without any data; an answer that arrives quickly is
+returned exactly as before. If edlclient does not look as expected, edl runs unchanged.
 """
-import os, sys, time
+import math, os, sys, time
 
 DEFAULT_ACK_TIMEOUT = 60.0
 
@@ -19,7 +19,7 @@ def ack_timeout():
         value = float(os.environ.get('TB_EDL_ACK_TIMEOUT', DEFAULT_ACK_TIMEOUT))
     except ValueError:
         return DEFAULT_ACK_TIMEOUT
-    return value if value > 0 else DEFAULT_ACK_TIMEOUT
+    return value if math.isfinite(value) and value > 0 else DEFAULT_ACK_TIMEOUT    # inf / nan would never time out
 
 
 def make_wait_for_data(limit, clock=time.monotonic, sleep=time.sleep):
