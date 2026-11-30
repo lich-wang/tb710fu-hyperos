@@ -118,10 +118,14 @@ def check_computer(r):
     else:
         r.note('没有 7zz / 7z：只有要读 .7z 包（pull --package、取 9008 加载器）时才需要', install_hint('sevenzip', '7zip'))
     edl = sources.edl_bin()
-    code, out = run_out([edl, '--help'])
+    launch = sources.edl_command()
+    code, out = run_out([*launch, '--help'])
     if code is None or 'usage' not in out.lower():
         r.fail(f'edl 跑不起来（{edl}）', sources.edl_install_hint())
     else:
+        if len(launch) == 1 or 'edl_launch:' in out:
+            r.note('edl 直接运行，没有延长写入后等平板确认的时间（WSL2 等经 usbip 转发 USB 时，写大分区可能报 Error:{}，#82）',
+                   f'edl 装在 tools/venv：{sources.edl_install_hint()}')
         commit = sources.edl_commit(edl)
         if commit == sources.EDL_COMMIT:
             r.ok(f'edl（{edl}，bkerler/edl {commit[:7]}，验证过的版本）')

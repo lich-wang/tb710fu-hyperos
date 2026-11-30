@@ -64,6 +64,34 @@ def edl_commit(edl):
     return None
 
 
+EDL_LAUNCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'edl_launch.py')
+
+
+def edl_python(edl):
+    """The interpreter of a pip-installed edl script (its #! line), or None (e.g. a binary or an unknown wrapper)."""
+    path = shutil.which(edl) if os.sep not in edl else edl
+    if not path:
+        return None
+    try:
+        with open(path, 'rb') as f:
+            first = f.readline(4096)
+    except OSError:
+        return None
+    if not first.startswith(b'#!'):
+        return None
+    parts = first[2:].decode('utf-8', 'replace').split()
+    if len(parts) != 1 or 'python' not in os.path.basename(parts[0]) or not os.access(parts[0], os.X_OK):
+        return None     # `#!/usr/bin/env python3 …` and other forms: not certain it is edl's own interpreter
+    return parts[0]
+
+
+def edl_command():
+    """How to start edl: through edl_launch.py with edl's own interpreter (longer ACK wait, #82), else edl itself."""
+    edl = edl_bin()
+    py = edl_python(edl)
+    return [py, EDL_LAUNCH] if py else [edl]
+
+
 def edl_bin():
     e = os.environ.get('EDL')
     if e:
@@ -184,7 +212,7 @@ class EdlSource:
         self.props = {}
 
     def edl(self, *args, ok=None):
-        cmd = [edl_bin(), *map(str, args), f'--loader={self.loader}']
+        cmd = [*edl_command(), *map(str, args), f'--loader={self.loader}']
         if args[0] not in ('reset', 'setbootablestoragedrive'):     # these edl commands do not accept --memory
             cmd.append('--memory=ufs')
         try:
