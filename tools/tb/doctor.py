@@ -120,19 +120,17 @@ def check_computer(r):
     edl = sources.edl_bin()
     code, out = run_out([edl, '--help'])
     if code is None or 'usage' not in out.lower():
-        r.fail(f'edl 跑不起来（{edl}）',
-               f'python3 -m venv tools/venv && {sources.EDL_INSTALL}'
-               '（Debian / Ubuntu 先 sudo apt install python3-venv）')
+        r.fail(f'edl 跑不起来（{edl}）', sources.edl_install_hint())
     else:
         commit = sources.edl_commit(edl)
         if commit == sources.EDL_COMMIT:
             r.ok(f'edl（{edl}，bkerler/edl {commit[:7]}，验证过的版本）')
         elif commit:
             r.fail(f'edl 是 bkerler/edl {commit[:7]}，不是本项目验证过的 {sources.EDL_COMMIT[:7]}'
-                   '（较新的版本连接 9008 加载器会出错，#80）', f'重装：{sources.EDL_INSTALL}')
+                   '（较新的版本连接 9008 加载器会出错，#80）', f'重装：{sources.edl_install_hint()}')
         else:
             r.note(f'edl（{edl}）：看不出是哪个版本，本项目只验证过 bkerler/edl {sources.EDL_COMMIT[:7]}',
-                   f'建议装在 tools/venv：python3 -m venv tools/venv && {sources.EDL_INSTALL}')
+                   f'建议装在 tools/venv：{sources.edl_install_hint()}')
     if which_any('adb'):
         r.ok('adb（可选：已 root 时 adb reboot edl、刷完后取日志）')
     else:

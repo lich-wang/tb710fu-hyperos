@@ -39,6 +39,16 @@ EDL_COMMIT = '1cda1a616748d608667b2d13b73a28d3197ceb45'
 EDL_INSTALL = f'tools/venv/bin/pip install --force-reinstall git+https://github.com/bkerler/edl@{EDL_COMMIT}'
 
 
+def edl_install_hint():
+    """Commands that leave tools/venv/bin/edl at EDL_COMMIT and make it the edl in use (run from the repository)."""
+    cmd = EDL_INSTALL
+    if not os.access(os.path.join(TOOLS, 'venv', 'bin', 'pip'), os.X_OK):
+        cmd = f'python3 -m venv tools/venv && {cmd}（Debian / Ubuntu 先 sudo apt install python3-venv）'
+    if os.environ.get('EDL'):
+        cmd += '；然后 unset EDL（环境变量 EDL 指定的 edl 优先于 tools/venv）'
+    return cmd
+
+
 def edl_commit(edl):
     """Commit pip recorded for the edlclient next to this edl (a git install), or None when unknown."""
     path = shutil.which(edl) if os.sep not in edl else edl
@@ -182,7 +192,7 @@ class EdlSource:
             p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace',
                                timeout=1800, cwd=os.path.dirname(os.path.abspath(self.logfile)))
         except FileNotFoundError:
-            raise SourceError(f'找不到 edl。python3 -m venv tools/venv && {EDL_INSTALL}，或用 $EDL 指定。')
+            raise SourceError(f'找不到 edl。安装：{edl_install_hint()}')
         out = p.stdout
         with open(self.logfile, 'a') as f:
             f.write(f'\n$ {" ".join(cmd)}\n{out}')
