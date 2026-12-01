@@ -246,16 +246,30 @@ class EdlSource:
             return {}
         with tempfile.TemporaryDirectory() as t:
             files = [os.path.join(t, f'{n}.bin') for n in names]
-            self.edl('r', ','.join(names), ','.join(files))
+            self.read_to_files(names, files)
             out = {}
             for n, f in zip(names, files):
                 with open(f, 'rb') as fh:
                     out[n] = fh.read()
             return out
 
-    def read_to_files(self, names, files):
-        """Whole partitions by name straight into files (one edl run; names must be unique across LUNs)."""
-        self.edl('r', ','.join(names), ','.join(files))
+    def read_partition(self, name, path):
+        """One whole partition into a file, located by the partition table read at connect time (#90).
+
+        `edl r <name>` reads every LUN's GPT again to find each name; on a shaky USB link those many small
+        requests are where edl fails (#85). The sectors are the same, so read them directly."""
+        p = self.parts[name]
+        self.read_sectors(p['lun'], p['start'], p['sectors'], path)
+        got = os.path.getsize(path) if os.path.exists(path) else -1
+        if got != p['bytes']:
+            raise SourceError(f'{name}: 读到 {got} 字节，分区是 {p["bytes"]}')
+
+    def read_to_files(self, names, files, done=None):
+        """Whole partitions straight into files, one `edl rs` each; done(name, path) after each one."""
+        for n, f in zip(names, files):
+            self.read_partition(n, f)
+            if done:
+                done(n, f)
 
     def read_sectors(self, lun, start, count, path):
         self.edl('rs', start, count, path, f'--lun={lun}')

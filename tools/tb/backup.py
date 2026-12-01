@@ -245,7 +245,14 @@ def run(src, dest=None, ident=None, resume=True):
             items[back] = {'bytes': os.path.getsize(p), 'sha256': file_sha256(p)}
             _save(dest, st)
 
-    # small partitions, by name, in batches
+    def record(x, p):
+        # every partition is recorded as soon as it is read: a dropped link resumes at the next one
+        if os.path.getsize(p) != src.parts[x]['bytes']:
+            raise SourceError(f'{x}: 读到 {os.path.getsize(p)} 字节，分区是 {src.parts[x]["bytes"]}')
+        items[f'{x}.bin'] = {'bytes': src.parts[x]['bytes'], 'sha256': file_sha256(p)}
+        _save(dest, st)
+
+    # small partitions, in batches (one progress line per batch)
     batch, size = [], 0
     todo = [n for n in take if n != 'super' and f'{n}.bin' not in items]
     for i, n in enumerate(todo):
@@ -253,12 +260,7 @@ def run(src, dest=None, ident=None, resume=True):
         size += src.parts[n]['bytes']
         if size >= BATCH or i == len(todo) - 1:
             files = [os.path.join(dest, f'{x}.bin') for x in batch]
-            src.read_to_files(batch, files)
-            for x, p in zip(batch, files):
-                if os.path.getsize(p) != src.parts[x]['bytes']:
-                    raise SourceError(f'{x}: 读到 {os.path.getsize(p)} 字节，分区是 {src.parts[x]["bytes"]}')
-                items[f'{x}.bin'] = {'bytes': src.parts[x]['bytes'], 'sha256': file_sha256(p)}
-            _save(dest, st)
+            src.read_to_files(batch, files, done=record)
             done = sum(v['bytes'] for v in items.values())
             print(f'  {done / 2**30:5.1f} GiB  {", ".join(batch[:6])}{" …" if len(batch) > 6 else ""}', flush=True)
             batch, size = [], 0
