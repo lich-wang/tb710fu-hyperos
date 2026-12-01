@@ -243,7 +243,7 @@ def use_lenovo_pen_hid(system, product):
                     or node.data.strip() not in ('true', 'false')):
                 return f'{name} 不是预期的布尔值'
             node.data = node.data.replace('true', 'false')
-        product_xml = doc.toxml(encoding='UTF-8', standalone=doc.standalone)
+        product_xml = doc.toxml(encoding='UTF-8')
 
     # The native SKU reader opens this literal path. Preserve any donor-owned
     # native config until its layout has been checked; never follow image symlinks.
