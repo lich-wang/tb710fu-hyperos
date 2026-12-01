@@ -104,7 +104,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
 ## 下一步
 
 - **#6（vendor/odm）✅**：`tb710fu.py vendor`。
-  - vendor 只改 `etc/fstab.qcom` 一处：每个逻辑分区加一条 erofs 条目，`avb=` 保留；
+  - vendor 修改 `etc/fstab.qcom`：每个逻辑分区加一条 erofs 条目，`avb=` 保留；
   - 做法是用 e2fsprogs 原地修改 ext4（先 `e2fsck -E unshare_blocks` 去掉 Android 的块去重，再用 debugfs 替换文件，保留权限、属主和 SELinux 标签，最后收缩）；
   - odm、vendor_dlkm、system_dlkm 原样；四个镜像都去掉了 AVB footer，由构建重签；
   - 用 CN 414 实测：3820 个条目里只有 fstab 不同，`e2fsck -fn` 干净，vendor 从 1.8 GB 变成 2.0 GB（拆开共用块后多出约 250 MB）；
@@ -112,7 +112,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
 - **#7（框架侧）✅**：`tb710fu.py framework [--no-finddevice] [--debug]`，用 erofs-utils 解包再重新打包（每个文件的 uid、gid、mode 和 SELinux 标签都取自小米原镜像，新加的文件指定从哪个文件取）。
   - **system**：
     - `build.prop` 注掉 `media.settings.xml`（联想 vendor 没有 `media_profiles_vendor.xml`，zygote 会 abort）；
-    - 联想手写笔蓝牙 HID（#87）：在 OS4.0.12.0.XPZCNXM 关闭四项 MIPP 配置，同时把四项配置放到原生 SKU 解析器使用的地点。配合联想 495 vendor 的蓝牙 init 属性，让 Lenovo Tab Pen Plus 通过标准 HID 上报按键。重新配对后，单击返回、双击截图、三击回桌面、长按最近任务均经实体笔验证。
+    - 联想手写笔蓝牙 HID（#87）：框架侧逐项确认四项 MIPP 布尔配置均唯一后，关闭这四项并写入原生 SKU 解析器的配置位置。vendor 侧检查蓝牙 rc，仅在找到唯一的目标服务且没有已有 MIPP 配置时追加 init 动作，运行时限于 TB710FU + yupei。两侧分别在构建输出及各自的 JSON 中记录应用结果或跳过原因。联想 495 + OS4.0.12.0.XPZCNXM 上已验证单击返回、双击截图、三击回桌面和长按最近任务；其他组合仍需实机验证。
     - 加 Lenovo Tab Pen Plus 按键映射；
     - 加磁吸皮套按键映射 `hall_irq.kl`（#54）：霍尔传感器 `hall_irq` 合 / 开时发的是按键 252 / 253，不是 `SW_LID`，安卓的合盖休眠收不到；映射成 `SLEEP`（合上）/ `WAKEUP`（打开）。合 / 开对应哪个码按 `getevent` 抓到的顺序推断，真机核对；
     - 加 `etc/init/tb710fu.rc`：手写笔、双击唤醒、高触控采样率接到联想触摸驱动的 `/proc` 节点，lwky 的其余部分都不要；

@@ -19,6 +19,9 @@ Needs erofs-utils (fsck.erofs, mkfs.erofs), and for the camera fix Java, apktool
 """
 import errno, glob, json, os, shutil, stat, subprocess, sys, tarfile, time, uuid
 
+from pathlib import Path
+from xml.dom import minidom
+
 from . import layout, miuicamera
 from .backup import file_sha256
 from .sources import WORK, SourceError
@@ -214,34 +217,57 @@ PEN_FEATURES = (
 
 
 def use_lenovo_pen_hid(system, product):
-    path = os.path.join(product.root, 'etc/cust_features/device_features.xml')
-    with open(path, 'rb') as feature_file:
-        features = feature_file.read()
-    overrides = []
-    for name in PEN_FEATURES:
-        enabled = f'<bool name="{name}">true</bool>'.encode()
-        disabled = enabled.replace(b'>true<', b'>false<')
-        if features.count(enabled) + features.count(disabled) != 1:
-            raise SourceError(f'无法唯一定位蓝牙配置 {name}')
-        features = features.replace(enabled, disabled)
-        overrides.append(b'        ' + disabled)
-    with open(path, 'wb') as feature_file:
-        feature_file.write(features)
+    """Apply both framework-side overrides, or return the reason for skipping them."""
+    path = Path(product.root).resolve() / 'etc/cust_features/device_features.xml'
+    if path.resolve() != path:
+        return 'product 配置路径含符号链接'
+    try:
+        features = path.read_bytes()
+    except FileNotFoundError:
+        return '没有 product/etc/cust_features/device_features.xml'
 
-    # The native SKU reader opens this literal path in the system root.
-    # Expose only the Lenovo pen overrides there; other Xiaomi features
-    # should keep the defaults used on this port.
-    root = 'mi_ext'
-    for child in ('product', 'etc', 'cust_features'):
-        root += '/' + child
-        os.mkdir(os.path.join(system.root, root))
-        system.add(root, system.meta['mi_ext'])
-    rel = root + '/device_features.xml'
-    with open(os.path.join(system.root, rel), 'wb') as feature_file:
-        feature_file.write(b'<cust_features>\n    <cust_feature>\n')
-        feature_file.write(b'\n'.join(overrides))
-        feature_file.write(b'\n    </cust_feature>\n</cust_features>\n')
-    system.add(rel, system.meta['system/etc/init/apexd.rc'], 0o100644)
+    # Match real XML elements (comments and whitespace can vary between releases).
+    with minidom.parseString(features) as doc:
+        if doc.documentElement.tagName != 'cust_features':
+            return 'product 配置的 XML 根元素不匹配'
+        entries = doc.getElementsByTagName('bool')
+        for name in PEN_FEATURES:
+            matches = [e for e in entries if e.getAttribute('name') == name]
+            if len(matches) != 1:
+                return f'{name} 匹配到 {len(matches)} 项'
+            entry = matches[0]
+            if entry.parentNode.nodeName != 'cust_feature' or entry.parentNode.parentNode is not doc.documentElement:
+                return f'{name} 的 XML 层级不匹配'
+            node = entry.firstChild
+            if (node is None or node.nextSibling is not None or node.nodeType != node.TEXT_NODE
+                    or node.data.strip() not in ('true', 'false')):
+                return f'{name} 不是预期的布尔值'
+            node.data = node.data.replace('true', 'false')
+        product_xml = doc.toxml(encoding='UTF-8', standalone=doc.standalone)
+
+    # The native SKU reader opens this literal path. Preserve any donor-owned
+    # native config until its layout has been checked; never follow image symlinks.
+    root = Path(system.root).resolve()
+    native = root / 'mi_ext/product/etc/cust_features/device_features.xml'
+    if native.resolve() != native or not (root / 'mi_ext').is_dir():
+        return '原生 SKU 配置目录布局不匹配'
+    dirs = [root / 'mi_ext/product', native.parent.parent, native.parent]
+    for directory in dirs:
+        if directory.exists() and not directory.is_dir():
+            return '原生 SKU 配置路径含非目录条目'
+    if native.exists():
+        return '底包已有原生 SKU 配置，保留原文件'
+
+    for directory in dirs:
+        if not directory.exists():
+            directory.mkdir()
+            system.add(directory.relative_to(root).as_posix(), system.meta['mi_ext'])
+    overrides = ''.join(f'        <bool name="{name}">false</bool>\n' for name in PEN_FEATURES)
+    native.write_text(f'<cust_features>\n    <cust_feature>\n{overrides}    </cust_feature>\n</cust_features>\n',
+                      encoding='utf-8')
+    system.add(native.relative_to(root).as_posix(), system.meta['system/etc/init/apexd.rc'], 0o100644)
+    path.write_bytes(product_xml)
+    return None
 
 
 def system_prop(lines, debug):
@@ -377,8 +403,10 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False):
                 P.add(rel, meta['mi_ext']['product/' + rel])
                 merged += 1
     changes['product'].append(f'mi_ext/product 合并进来（{merged} 个文件）')
-    if info['version'] == 'OS4.0.12.0.XPZCNXM':
-        use_lenovo_pen_hid(S, P)
+    skipped = use_lenovo_pen_hid(S, P)
+    if skipped:
+        changes['product'].append(f'手写笔 HID：跳过框架侧 MIPP 配置（{skipped}）')
+    else:
         changes['product'].append('关闭四项小米蓝牙 MIPP 功能声明')
         changes['system'].append('在原生 SKU 解析器读取的位置安装四项手写笔配置')
     miext_prop = open(os.path.join(M, 'etc', 'build.prop'), encoding='utf-8', errors='surrogateescape').read()
