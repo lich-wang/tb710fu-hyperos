@@ -205,6 +205,45 @@ def edit_lines(path, fn):
     open(path, 'w', encoding='utf-8', errors='surrogateescape').write('\n'.join(out) + '\n')
 
 
+PEN_FEATURES = (
+    'persist.vendor.bluetooth.mipp.supported',
+    'persist.vendor.bluetooth.mipp.pen.supported',
+    'persist.vendor.bluetooth.n83.mipp.pen.supported',
+    'persist.vendor.bluetooth.p81c.mipp.pen.supported',
+)
+
+
+def use_lenovo_pen_hid(system, product):
+    path = os.path.join(product.root, 'etc/cust_features/device_features.xml')
+    with open(path, 'rb') as feature_file:
+        features = feature_file.read()
+    overrides = []
+    for name in PEN_FEATURES:
+        enabled = f'<bool name="{name}">true</bool>'.encode()
+        disabled = enabled.replace(b'>true<', b'>false<')
+        if features.count(enabled) + features.count(disabled) != 1:
+            raise SourceError(f'无法唯一定位蓝牙配置 {name}')
+        features = features.replace(enabled, disabled)
+        overrides.append(b'        ' + disabled)
+    with open(path, 'wb') as feature_file:
+        feature_file.write(features)
+
+    # The native SKU reader opens this literal path in the system root.
+    # Expose only the Lenovo pen overrides there; other Xiaomi features
+    # should keep the defaults used on this port.
+    root = 'mi_ext'
+    for child in ('product', 'etc', 'cust_features'):
+        root += '/' + child
+        os.mkdir(os.path.join(system.root, root))
+        system.add(root, system.meta['mi_ext'])
+    rel = root + '/device_features.xml'
+    with open(os.path.join(system.root, rel), 'wb') as feature_file:
+        feature_file.write(b'<cust_features>\n    <cust_feature>\n')
+        feature_file.write(b'\n'.join(overrides))
+        feature_file.write(b'\n    </cust_feature>\n</cust_features>\n')
+    system.add(rel, system.meta['system/etc/init/apexd.rc'], 0o100644)
+
+
 def system_prop(lines, debug):
     out = []
     for l in lines:
@@ -338,6 +377,10 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False):
                 P.add(rel, meta['mi_ext']['product/' + rel])
                 merged += 1
     changes['product'].append(f'mi_ext/product 合并进来（{merged} 个文件）')
+    if info['version'] == 'OS4.0.12.0.XPZCNXM':
+        use_lenovo_pen_hid(S, P)
+        changes['product'].append('关闭四项小米蓝牙 MIPP 功能声明')
+        changes['system'].append('在原生 SKU 解析器读取的位置安装四项手写笔配置')
     miext_prop = open(os.path.join(M, 'etc', 'build.prop'), encoding='utf-8', errors='surrogateescape').read()
     edit_lines(os.path.join(P.root, 'etc', 'build.prop'),
                lambda ls: product_prop(ls, miext_prop.splitlines(), keep_finddevice, debug))

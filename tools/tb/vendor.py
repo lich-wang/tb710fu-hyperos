@@ -1,7 +1,7 @@
 """vendor: the vendor side of the new super, from Lenovo's stock images (see docs/porting.md).
 
-  vendor       Lenovo stock + one change: an erofs entry next to every ext4 logical partition in
-               /etc/fstab.qcom (the Xiaomi system, system_ext and product are EROFS); avb= flags are kept
+  vendor       Lenovo stock + an erofs entry next to every ext4 logical partition in
+               /etc/fstab.qcom (the Xiaomi system, system_ext and product are EROFS); avb= flags are kept. The tested 495 vendor also gets the Lenovo pen init action (#87).
   odm, vendor_dlkm, system_dlkm   Lenovo stock, unchanged
 
 Output: work/build/vendor/<Lenovo source>/<name>.img, plain filesystems with the AVB footer and hashtree removed
@@ -20,6 +20,14 @@ from .sources import WORK, SourceError
 
 LOGICAL = ('system', 'system_ext', 'product', 'vendor', 'vendor_dlkm', 'system_dlkm', 'odm')
 FSTAB = '/etc/fstab.qcom'
+BT_INIT = '/etc/init/android.hardware.bluetooth@1.1-service-qti.rc'
+# The donor stack compares this string property with ro.product.device.
+# 0 differs from both yupei and the stack's fallback device name, false.
+PEN_INIT = b'''
+on boot && property:ro.product.vendor.device=TB710FU && property:ro.product.device=yupei && property:ro.product.build.version.incremental=OS4.0.12.0.XPZCNXM
+    setprop persist.vendor.bluetooth.mipp.supported 0
+'''
+
 PASS = ('odm', 'vendor_dlkm', 'system_dlkm')
 
 
@@ -126,8 +134,8 @@ def replace_file(img, path, data):
         raise SourceError(f'{path}: 替换后元数据不对 {got}')
 
 
-def edit_vendor(src, dest):
-    """Lenovo stock vendor -> vendor with the erofs fstab entries."""
+def edit_vendor(src, dest, pen_hid=False):
+    """Add EROFS fstab entries and, on the tested Lenovo build, the pen init action."""
     strip_footer(src, dest)
     e2fsck, resize = e2tool('e2fsck'), e2tool('resize2fs')
     with open(dest, 'r+b') as f:                    # room to unshare the deduplicated blocks
@@ -143,12 +151,22 @@ def edit_vendor(src, dest):
     new, added = fstab_add_erofs(text)
     if added:
         replace_file(dest, FSTAB, new.encode())
+    if pen_hid:
+        with tempfile.TemporaryDirectory() as tmp:
+            rc = os.path.join(tmp, 'bluetooth.rc')
+            debugfs(dest, f'dump {BT_INIT} {rc}')
+            with open(rc, 'rb') as source:
+                original_rc = source.read()
+            if original_rc.count(b'service vendor.bluetooth-1-1-qti ') != 1 or b'mipp.supported' in original_rc:
+                raise SourceError('蓝牙 HAL 启动配置与预期不符')
+            replace_file(dest, BT_INIT, original_rc.rstrip(b'\n') + b'\n' + PEN_INIT)
     if not fsck_clean(dest):
         raise SourceError('vendor: 改完后 e2fsck 检查不干净')
     run(resize, '-M', dest)
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
-    return {'file': FSTAB, 'erofs_added': added, 'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
+    return {'file': FSTAB, 'erofs_added': added, 'pen_model_property_rc': BT_INIT if pen_hid else None,
+            'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
             'after_sha256': hashlib.sha256(new.encode()).hexdigest()}
 
 
@@ -212,7 +230,11 @@ def _build(lenovo_dir, info, out):
         print(f'  {n}：原样（去掉 AVB footer）', flush=True)
         strip_footer(src, os.path.join(out, f'{n}.img'))
     print('  vendor：fstab 加 erofs …', flush=True)
-    res['changes'] = {'vendor': [edit_vendor(os.path.join(lenovo_dir, 'vendor.img'), os.path.join(out, 'vendor.img'))]}
+    props = info.get('partitions', {}).get('vendor', {}).get('props', {})
+    pen_hid = 'TB710FU_CN_OPEN_USER_Q00019.0_A16_ZUI_17.5.04.495_ST_260728' in props.get(
+        'ro.vendor.build.version.incremental', [])
+    change = edit_vendor(os.path.join(lenovo_dir, 'vendor.img'), os.path.join(out, 'vendor.img'), pen_hid)
+    res['changes'] = {'vendor': [change]}
     for n in ('vendor',) + PASS:
         p = os.path.join(out, f'{n}.img')
         with open(p, 'rb') as f:
