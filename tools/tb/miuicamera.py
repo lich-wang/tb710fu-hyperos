@@ -14,7 +14,9 @@ obfuscated class names, and refused when an anchor is missing or ambiguous:
   2. MIVILutSaver.testPermission(): its write test into Xiaomi's persist layout always fails on the Lenovo persist
      (which must not be written) and shows "权限受限，请联系研发". The single call is replaced by "true".
 
-For the tested 6.6.000820.0 primary dex, disable both unsupported Xiaomi still pipelines on TB710FU:
+Unlike the front-camera edits, the still-photo patch uses obfuscated class names and the register
+allocation of 6.6.000820.0. It is applied only when the primary dex SHA-256 matches that version.
+On TB710FU it selects single-camera portrait and disables both unsupported Xiaomi still pipelines:
 MIVI2 waits for a vendor final image, and its older parallel fallback requires a native postprocessor.
 The app can capture full-sized JPEGs through its standard ShotStill path when both are disabled.
 
@@ -321,7 +323,11 @@ def _build(t, apk, out_apk, work):
         if len(set(names)) != len(names):
             raise SourceError('小米相机 APK 里有重名的条目：不打补丁')
         dexes = [n for n in names if re.fullmatch(r'classes\d*\.dex', n)]
-        lenovo_stills = hashlib.sha256(z.read('classes.dex')).hexdigest() == STILL_DEX_SHA256
+        primary_dex_sha256 = hashlib.sha256(z.read('classes.dex')).hexdigest()
+        lenovo_stills = primary_dex_sha256 == STILL_DEX_SHA256
+        if not lenovo_stills:
+            print(f'  ⚠ 小米相机主 dex 与已验证的 6.6.000820.0 不匹配（SHA-256 {primary_dex_sha256}），'
+                  '跳过全尺寸拍照和单摄人像修复，见 #88', flush=True)
         # a dex-only copy for apktool (the manifest so apktool accepts it, no resources)
         dex_apk = os.path.join(work, 'dex-only.apk')
         with zipfile.ZipFile(dex_apk, 'w', zipfile.ZIP_DEFLATED) as d:
@@ -362,7 +368,8 @@ def _build(t, apk, out_apk, work):
         if set(changed) != patched:
             raise SourceError(f'小米相机：内容变了的条目是 {changed}，应只有 {sorted(patched)}：不打补丁')
     shutil.copyfile(signed, out_apk)
-    return {'role_table': role, 'lut_check': lut, 'lenovo_stills': lenovo_stills, 'dex': sorted(patched), 'tools': versions(t)}
+    return {'role_table': role, 'lut_check': lut, 'lenovo_stills': lenovo_stills,
+            'primary_dex_sha256': primary_dex_sha256, 'dex': sorted(patched), 'tools': versions(t)}
 
 
 def repack(src_apk, dst, replace):
