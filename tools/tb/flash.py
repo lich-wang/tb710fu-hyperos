@@ -600,7 +600,7 @@ def run(src, pkg, stage, backup_dir=None, dry_run=False, assume_yes=False, varia
     for n, nb in wipes:
         print(f'  {n:18} ← 清零前 {nb / 2**20:.0f} MiB（恢复出厂，平板上的用户数据全部丢失）')
     if abl_part in plan:
-        print(f'  （{abl_part}：平板上是联想原厂 495 的 abl，只认联想自己的密钥；换成 {abl_mod.PINNED["source"]}。'
+        print(f'  （{abl_part}：平板上是联想原厂的 abl，只认联想自己的密钥；换成 {abl_mod.PINNED["source"]}。'
               f'原来的在备份里，restore 会写回）')
     print('不写：GPT、另一个槽、' + ('abl 以外的' if abl_part in plan else '') + '底层固件、唯一数据分区（'
           + '、'.join(UNIQUE) + '）')

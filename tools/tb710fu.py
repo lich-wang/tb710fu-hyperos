@@ -255,7 +255,7 @@ def main():
     c.add_argument('--backup', help='设备完整备份（默认最新）')
     c.add_argument('--profile', help='设备档案（默认 work/device/latest.json）')
     c.add_argument('--no-verity', action='store_true', help='vbmeta flags=1，关闭 dm-verity（备用方案）')
-    l = sub.add_parser('abl', help='设备 abl 是联想原厂 495 时：准备替换用的 CN 17.0.04.279 abl（只读，不连设备；package 会自动做）')
+    l = sub.add_parser('abl', help='设备 abl 是联想原厂的（495、519 等）时：准备替换用的 CN 17.0.04.279 abl（只读，不连设备；package 会自动做）')
     l.add_argument('source', nargs='?', default=None,
                    help='不写就用仓库自带的 firmware/lenovo-cn-279/abl.elf；也可以是联想官方 CN 17.0.04.279 线刷包'
                         '（.7z / .zip / 文件夹）或 abl 镜像')

@@ -216,7 +216,7 @@ def report(out, m):
     d = m['device']
     print(f'绑定设备：芯片序列号 {d["chip_serial"]}  HWID {d["hwid"]}  槽 {d["slot"]}  回滚 {d["rollback"]}')
     if d.get('abl'):
-        print(f'abl：设备上是联想原厂 495（sha256 {d["abl"]["before_sha256"][:16]}…），第一阶段换成 {d["abl"]["source"]}')
+        print(f'abl：设备上是联想原厂的（sha256 {d["abl"]["before_sha256"][:16]}…），第一阶段换成 {d["abl"]["source"]}')
     print(f'小米 {m["inputs"]["xiaomi"]["version"]}；联想 {m["inputs"]["lenovo"]["system"]}')
     if m['inputs'].get('debug'):
         print('⚠ 调试版：adb 不需要授权、系统可调试。排查完换回正式版')

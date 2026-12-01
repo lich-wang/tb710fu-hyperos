@@ -50,6 +50,8 @@ python3 tools/tb710fu.py check 固件文件夹/.zip/.7z/镜像  # 离线：官�
 | ROW ZUI 17.5.04.059（ST_260327） | `09f3c057…` | testkey_rsa4096 | testkey_rsa4096 | 1772668800 |
 | ZUXOS 1.5.04.495（免解锁补充包） | `6cfa16e6…`（= 279 的 abl，按分区大小补了 0） | testkey_rsa4096 | testkey_rsa4096 | 1783209600 |
 | **ZUXOS 1.5.04.495（联想官方原厂）** | `8787d92e…` | **两把**：联想自己的 RSA4096（sha1 `8fcb864f…`）+ testkey_rsa4096 | **联想自己的密钥**（vbmeta/boot/recovery/vbmeta_system 都是） | 1783209600 |
+| **ZUXOS 1.5.04.519（联想官方原厂，OTA）** | `b48946ce…` | 同 495：两把，有效的是联想的 | 联想自己的密钥 | 1788566400（测试者平板读到的，没有官方包） |
+| 联想原厂，OTA 前的旧版本（OTA 后留在另一槽） | `e0e7b6bd…` | 同 495：两把，有效的是联想的 | — | — |
 
 - **"495 免解锁补充包"不是原厂 495**：只有 vendor_boot、dtbo、pvmfw 和原厂 495 一样；abl 和 CN 17.0.04.279 的逐字节相同，vbmeta、vbmeta_system、recovery、boot、init_boot 都是用测试密钥重签的。
 - 原厂 495 包来自联想服务资料库，有解压密码（本仓库不提供），见下面的 restore-stock。
@@ -61,7 +63,9 @@ python3 tools/tb710fu.py check 固件文件夹/.zip/.7z/镜像  # 离线：官�
   证据：Freedom 安装器的 ABL 有效密钥分析（看 LinuxLoader 代码实际引用哪把）判定它的有效密钥是联想的 `7B34B551…`（sha256），
   和拯救者 Y700 四代原厂 abl 同一把；那台真机证实过，这种"带测试公钥副本"的 abl 锁着 BL 时会拒绝测试密钥签的 vbmeta。
   原厂 495 的 vbmeta、boot、recovery、vbmeta_system 也都是联想密钥签的。**这是静态分析加别的机型的实证，TB710FU 上还没直接试过（推测）。**
-- 所以原厂 495 上，`check` 判为"联想原厂 495"（设备档案 `testkey: needs_abl`），刷机包会在第一阶段把**当前槽的 abl** 换成
+- 1.5.04.519 的 abl，以及 A/B OTA 后留在另一槽的旧版原厂 abl，用同样的方法分析，结论和 495 相同：联想的 `7B34B551…` 被代码引用 2 次，测试密钥 1 次（#86，测试者提供的两槽 abl）。`tools/tb/abl.py` 的 `OEM_EFFECTIVE` 按去掉补零后的 sha256 认这三份。
+  519 的回滚索引比 495 高（vbmeta_system 1788566400），启动链按设备当前的回滚索引签，不受影响；519 的联想 vendor 配小米系统还没有真机结果。
+- 所以原厂 495（以及 519）上，`check` 判为"联想原厂"（设备档案 `testkey: needs_abl`），刷机包会在第一阶段把**当前槽的 abl** 换成
   CN 17.0.04.279 的 abl：只认测试密钥、联想证书签名，也就是"495 免解锁补充包"里的那份，参考平板一直跑的就是它
   （锁着 BL、`verifiedbootstate=green`）。换下来的原厂 abl 在完整备份里，`restore` 会写回。
 - 换用的 abl 只认这一份（补 0 到 1 MiB 后 sha256 `6cfa16e6…`，即 279 包里的 `abl.elf` `45106e3b…`）。

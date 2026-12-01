@@ -286,7 +286,7 @@ def report(prof):
         print(f'底层固件与 {fm["set"]}：{fm["matched"]}/{fm["compared"]} 个分区一致')
     print('\n==== 结论 ====')
     if prof['ok'] and prof.get('testkey') == 'needs_abl':
-        print('✅ 可以继续：ABL 是联想原厂 495，刷机包会把当前槽 abl 换成只认测试密钥的 CN 17.0.04.279 abl，'
+        print(f'✅ 可以继续：ABL 是{(prof.get("abl") or {}).get("known") or "联想原厂"}，刷机包会把当前槽 abl 换成只认测试密钥的 CN 17.0.04.279 abl，'
               '启动链按上面的回滚索引用 testkey 重签。')
     elif prof['ok']:
         print('✅ 可以继续：ABL 信任 AOSP 测试密钥。构建时启动链会按上面的回滚索引用 testkey 重签。')
@@ -395,7 +395,7 @@ def check_files(paths):
             print(f'  直接校验：{" ".join(v["hashed"])}')
     print('\n==== 结论 ====')
     word = {True: '✅ 信任 AOSP 测试密钥', False: '❌ 只信任非测试密钥（多半是联想私钥）', None: '❓ 判断不了',
-            'replace': '⚠ 联想原厂 495：只认联想自己的密钥，刷机时要换成 CN 17.0.04.279 abl（仓库自带）'}
+            'replace': '⚠ 联想原厂：只认联想自己的密钥，刷机时要换成 CN 17.0.04.279 abl（仓库自带）'}
     for name, tr in trusts:
         print(f'{name}：{word[tr]}')
     if not trusts:
@@ -405,7 +405,7 @@ def check_files(paths):
         print('✅ 所有 abl 都信任 AOSP 测试密钥。')
         return True
     if all(tr in (True, 'replace') for _, tr in trusts):
-        print('✅ 可以用：联想原厂 495 的 abl 在刷机时换成 CN 17.0.04.279 abl。')
+        print('✅ 可以用：联想原厂的 abl 在刷机时换成 CN 17.0.04.279 abl。')
         return True
     print('❌ 不是所有 abl 都信任 AOSP 测试密钥（只看要刷的那个槽时，单独检查那个槽的 abl）。')
     return False

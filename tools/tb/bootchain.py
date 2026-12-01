@@ -350,11 +350,11 @@ def _build(out, prof, slot, rb, verity, lenovo_dir, vendor_dir, framework_dir, b
             raise SourceError(f'设备链上的公钥不是预期的测试密钥：{devkeys}')
         res['checks'].append(f'链式布局 {want}、boot 和 vbmeta_system 链的测试密钥（联想包、设备一致）')
     else:
-        # stock 495: every chain is Lenovo's key; boot and vbmeta_system are rebuilt, recovery is chained to its key
+        # stock Lenovo ABL (495, 519, ...): every chain is Lenovo's key; boot and vbmeta_system are rebuilt, recovery is chained to its key
         if any(devkeys.values()):
-            raise SourceError(f'设备 abl 是联想原厂 495，但链上有测试密钥（{devkeys}）：不是原厂 495 的启动链，'
+            raise SourceError(f'设备 abl 是联想原厂的，但链上有测试密钥（{devkeys}）：不是联想原厂的启动链，'
                               '用 restore 或联想官方包恢复后重跑 check')
-        res['checks'].append(f'链式布局 {want}（联想包、设备一致）；设备链上是联想自己的密钥（原厂 495，abl 会换成 CN 279）')
+        res['checks'].append(f'链式布局 {want}（联想包、设备一致）；设备链上是联想自己的密钥（联想原厂，abl 会换成 CN 279）')
 
     # 2. what the device keeps: recovery and pvmfw
     b = lambda n: need(os.path.join(backup_dir, f'{n}{slot}.bin'), '设备完整备份')  # noqa: E731

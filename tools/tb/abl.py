@@ -1,6 +1,6 @@
-"""abl: the AOSP-capable Lenovo ABL that replaces the stock ZUXOS 1.5.04.495 ABL.
+"""abl: the AOSP-capable Lenovo ABL that replaces the stock ZUXOS ABL (1.5.04.495, 1.5.04.519, ...).
 
-Lenovo's stock ZUXOS 1.5.04.495 ABL carries the AOSP test key only as a second copy: the key it verifies vbmeta
+Lenovo's stock ZUXOS ABLs (1.5.04.495, 1.5.04.519 and the older one an OTA leaves in the other slot) carry the AOSP test key only as a second copy: the key it verifies vbmeta
 with is Lenovo's own (the same evidence as the Y700 Gen 4 OEM ABL, which rejects test-key vbmeta while it holds
 such a copy). A test-key boot chain therefore also needs the ABL of CN ZUI 17.0.04.279, which holds only the test
 key. The "495 no-unlock supplement" writes exactly that ABL, and the reference tablet has run it for months.
@@ -30,8 +30,13 @@ PINNED = {
 }
 
 # ABLs that embed the test key only as a second copy and verify with Lenovo's key (sha256 without the zero padding).
+# Each was checked with the Freedom installer's effective-key analysis (the key LinuxLoader code references most):
+# Lenovo's 7B34B551… (2 references) against the AOSP test key (1 reference), as on the Y700 Gen 4 OEM ABL.
 OEM_EFFECTIVE = {
     '8787d92eb449c1f619807ee73f54eee120607ed539575b8a26a8378ee282a93e': 'ZUXOS 1.5.04.495（联想官方原厂）',
+    'b48946cec1b4ce819b8bcf6606e7b9c8aba7d7299c30bc93328e48397579b628': 'ZUXOS 1.5.04.519（联想官方原厂）',
+    # the older stock ABL an A/B OTA to 495 / 519 leaves in the other slot (installer #147, #86 here)
+    'e0e7b6bdfbc2dedeeebae262e84cd909b8bf126def8cfd9ec1983c6a5d11e9aa': '联想官方原厂（OTA 前的旧版本）',
 }
 
 
@@ -58,7 +63,7 @@ def load():
     d = output_dir()
     p = os.path.join(d, 'abl.img')
     if not os.path.isfile(p):
-        print(f'平板的 abl 是联想原厂 495：刷机包要同时换成 {PINNED["source"]}，取仓库自带的那份', flush=True)
+        print(f'平板的 abl 是联想原厂的（只认联想密钥）：刷机包要同时换成 {PINNED["source"]}，取仓库自带的那份', flush=True)
         return resolve()
     if os.path.getsize(p) != PINNED['bytes'] or file_sha256(p) != PINNED['sha256']:
         raise SourceError(f'{p} 不是预期的 abl（大小或 sha256 不对）：重跑 tb710fu.py abl')
@@ -136,6 +141,6 @@ def report(path, info):
     print(f'  {info["bytes"]} 字节，sha256 {info["sha256"]}')
     print(f'  {info["source"]}；内置根公钥 {", ".join(k["name"] or k["sha1"] for k in info["keys"])}；'
           f'签名证书 {", ".join(info["signer"]) or "?"}')
-    print('\n✅ 刷机包会在设备 abl 是联想原厂 495 时把当前槽 abl 换成它')
+    print('\n✅ 刷机包会在设备 abl 是联想原厂的（495、519 等）时把当前槽 abl 换成它')
     return True
 
