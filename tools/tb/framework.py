@@ -431,6 +431,8 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False):
         raise SourceError(f'priv-app/MiuiCamera 里多出 {left}：打补丁不该留下别的文件')
     changes['product'].append(f'priv-app/MiuiCamera：前摄角色表（{where["role_table"]}）、persist 自检'
                               f'（{where["lut_check"]}），测试密钥重签，去掉旧的 oat/')
+    still_status = '已应用' if where['lenovo_stills'] else '跳过（主 dex 未验证，见 #88）'
+    changes['product'].append(f'priv-app/MiuiCamera：全尺寸拍照和单摄人像修复{still_status}')
     # The system updater downloads and installs Xiaomi Pad 8 (yupei) OTAs: SM8750 firmware and vendor, never meant
     # for this tablet. Upgrades go through this project (flash --stage upgrade) instead (#49).
     upd = os.path.join(P.root, 'app', 'Updater')

@@ -1,11 +1,11 @@
-"""Xiaomi Camera (MiuiCamera.apk) front camera fix for the Lenovo camera HAL (#48).
+"""Xiaomi Camera (MiuiCamera.apk) camera compatibility fixes for the Lenovo HAL.
 
 Xiaomi Camera finds its cameras through a role table (role id -> camera id) that it fills only from Xiaomi's vendor
 tags com.xiaomi.cameraid.role.cameraIds / .cameraId. The Lenovo CamX HAL does not publish them, so every camera gets
 role -1, the front role (1) resolves to camera -1 and the front camera never opens ("无法连接到相机"). The HAL itself
 is fine: camera 0 is the main back camera (txd_ov13b10) and camera 1 the front one (lce_gc13a2).
 
-Two edits to the official APK, both located by stable anchors (log strings, unobfuscated class names), never by the
+The two front-camera edits (#48) to the official APK, both located by stable anchors (log strings, unobfuscated class names), never by the
 obfuscated class names, and refused when an anchor is missing or ambiguous:
 
   1. role table: where the role adapter fills its SparseIntArray table (the method that logs "All available camera
@@ -14,12 +14,18 @@ obfuscated class names, and refused when an anchor is missing or ambiguous:
   2. MIVILutSaver.testPermission(): its write test into Xiaomi's persist layout always fails on the Lenovo persist
      (which must not be written) and shows "权限受限，请联系研发". The single call is replaced by "true".
 
+Unlike the front-camera edits, the still-photo patch uses obfuscated class names and the register
+allocation of 6.6.000820.0. It is applied only when the primary dex SHA-256 matches that version.
+On TB710FU it selects single-camera portrait and disables both unsupported Xiaomi still pipelines:
+MIVI2 waits for a vendor final image, and its older parallel fallback requires a native postprocessor.
+The app can capture full-sized JPEGs through its standard ShotStill path when both are disabled.
+
 Only the dex files go through apktool (see build()); the APK is the original one entry by entry with the patched
 dex swapped in, zip-aligned and signed with the AOSP test key (tools/apksign/, see tools/THIRD_PARTY.md); its
 prebuilt oat/ (compiled against the original dex) is dropped by the caller.
 Needs Java, apktool, zipalign and apksigner (Android SDK build-tools).
 """
-import glob, os, re, shutil, subprocess, zipfile, zlib
+import glob, hashlib, os, re, shutil, subprocess, zipfile, zlib
 
 from .sources import TOOLS, SourceError
 
@@ -141,6 +147,52 @@ def patch_lut_check(text):
     ind, reg = hits[0]
     # const/16 has an 8-bit register field, so any v / p register of the method fits
     return pat.sub(f'{ind}{MARK}: the persist write test cannot pass on the Lenovo persist\n{ind}const/16 {reg}, 0x1', text)
+
+
+# The accessors and register allocation below belong to this exact primary dex.
+# Other versions continue through the existing front-camera build.
+STILL_DEX_SHA256 = '61710a399364f7809710e529d2cd88bd052db8b0587229b000587eb8bd7fc3d5'
+
+
+def _lenovo_branch(device, expected, label):
+    return (
+        f'    const-string {device}, "ro.product.vendor.device"\n'
+        f'    invoke-static {{{device}}}, Llr/g;->a(Ljava/lang/String;)Ljava/lang/String;\n'
+        f'    move-result-object {device}\n'
+        f'    const-string {expected}, "TB710FU"\n'
+        f'    invoke-virtual {{{expected}, {device}}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z\n'
+        f'    move-result {device}\n'
+        f'    if-nez {device}, {label}\n\n'
+    )
+
+
+def patch_still_paths(decoded):
+    """Use JPEG stills and single-camera portrait on this Lenovo vendor build."""
+    targets = (
+        ('smali/He/c.smali', '"persist.vendor.camera.mivi.version"',
+         '    iget-object v0, p0, LHe/c;->e:', '    :cond_0\n    const/4 v1, 0x0',
+         _lenovo_branch('v0', 'v1', ':cond_0')),
+        ('smali/com/android/camera/data/data/i.smali', '"pref_camera_parallel_process_enable_key"',
+         '    sget-boolean v0, LHe/c;->i:Z', '    :cond_0\n    const/4 v0, 0x0',
+         _lenovo_branch('v0', 'v1', ':cond_0')),
+        # Portrait mode 0xab sets a device-specific dual/depth flag. Use its existing false branch:
+        # the Lenovo camera advertises JPEG and preview, but no Y16 depth output for either lens.
+        ('smali/com/android/camera/module/Camera2Module.smali',
+         '.method private updateShotDetermine(Landroid/hardware/camera2/CaptureResult;Lh9/H1$a;)V',
+         '    iget-object v3, v0, Lcom/android/camera/module/F;->mCameraManager:Lh6/n;\n\n'
+         '    invoke-interface {v3}, Lh6/n;->a0()Z', '    :cond_1\n    move v12, v13',
+         _lenovo_branch('v3', 'v4', ':cond_1')),
+    )
+    for rel, method_anchor, insertion, disabled, guard in targets:
+        path = os.path.join(decoded, rel)
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        methods = [text[s:e] for s, e in _methods(text) if method_anchor in text[s:e]]
+        if len(methods) != 1 or methods[0].count(insertion) != 1 or disabled not in methods[0]:
+            raise SourceError(f'小米相机：{rel} 的拍照能力判断与已验证版本不符')
+        body = methods[0]
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text.replace(body, body.replace(insertion, guard + insertion)))
 
 
 def patch_tree(decoded):
@@ -271,6 +323,11 @@ def _build(t, apk, out_apk, work):
         if len(set(names)) != len(names):
             raise SourceError('小米相机 APK 里有重名的条目：不打补丁')
         dexes = [n for n in names if re.fullmatch(r'classes\d*\.dex', n)]
+        primary_dex_sha256 = hashlib.sha256(z.read('classes.dex')).hexdigest()
+        lenovo_stills = primary_dex_sha256 == STILL_DEX_SHA256
+        if not lenovo_stills:
+            print(f'  ⚠ 小米相机主 dex 与已验证的 6.6.000820.0 不匹配（SHA-256 {primary_dex_sha256}），'
+                  '跳过全尺寸拍照和单摄人像修复，见 #88', flush=True)
         # a dex-only copy for apktool (the manifest so apktool accepts it, no resources)
         dex_apk = os.path.join(work, 'dex-only.apk')
         with zipfile.ZipFile(dex_apk, 'w', zipfile.ZIP_DEFLATED) as d:
@@ -279,9 +336,13 @@ def _build(t, apk, out_apk, work):
     dec = os.path.join(work, 'decoded')
     run([t['apktool'], 'd', '-r', '-f', '-o', dec, dex_apk], 'apktool 解包小米相机的 dex')
     role, lut = patch_tree(dec)
+    if lenovo_stills:
+        patch_still_paths(dec)
     rebuilt = os.path.join(work, 'rebuilt.apk')
     run([t['apktool'], 'b', '-o', rebuilt, dec], 'apktool 重新打包小米相机的 dex')
     patched = {_dex_of(role), _dex_of(lut)}
+    if lenovo_stills:
+        patched.add('classes.dex')
     with zipfile.ZipFile(rebuilt) as r:
         new_dex = {n: r.read(n) for n in patched}
     unsigned = os.path.join(work, 'unsigned.apk')
@@ -307,7 +368,8 @@ def _build(t, apk, out_apk, work):
         if set(changed) != patched:
             raise SourceError(f'小米相机：内容变了的条目是 {changed}，应只有 {sorted(patched)}：不打补丁')
     shutil.copyfile(signed, out_apk)
-    return {'role_table': role, 'lut_check': lut, 'dex': sorted(patched), 'tools': versions(t)}
+    return {'role_table': role, 'lut_check': lut, 'lenovo_stills': lenovo_stills,
+            'primary_dex_sha256': primary_dex_sha256, 'dex': sorted(patched), 'tools': versions(t)}
 
 
 def repack(src_apk, dst, replace):

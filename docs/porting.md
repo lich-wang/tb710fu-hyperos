@@ -123,6 +123,8 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     - `build.prop`：`pagesize.max=4096`（联想内核是 4K 页），去掉 `lcd_density`，并入 mi_ext 的属性，`.DEV`（小米账号需要，`--no-finddevice` 时不加）、手写笔、skiagl；
     - 机型身份：联想 odm 会把机型报成 `TB710FU`（system 的属性顺序是 odm 优先），小米框架就找不到 `device_features/TB710FU.xml`。所以把 `ro.product.property_source_order` 改成 product 优先，并写入 yupei odm 的身份（Xiaomi / yupei / 25097RP43C）。联想 odm 的 `*_for_attestation` 不动，要和设备出厂写入的身份一致；
     - 两个 NCM overlay 在 `work/overlay/` 下有就带上；
+    - 小米相机拍照（#88）：6.6.000820.0 在 TB710FU 上使用标准 JPEG 拍照和单摄人像。普通和人像模式均实拍保存 4160×3120，前置人像预览和前摄拍照保存均正常，实机查看成片时未再出现原报告中的偏色。
+      升级底包后可查看构建输出或 `framework.json` 的 `miuicamera.lenovo_stills`。值为 `false` 时拍照补丁已跳过，`miuicamera.primary_dex_sha256` 记录该版 APK 的主 dex 摘要。
     - **小米相机前摄（#48）**：小米相机只按小米的 vendor tag `com.xiaomi.cameraid.role.cameraIds` / `.cameraId` 建“角色 → 摄像头”表，
       联想 CamX 不发布这两个 tag（配置层也加不了），表里只有角色 -1，前摄（角色 1）解析成摄像头 -1，切前摄就“无法连接到相机”。
       HAL 本身正常：摄像头 0 = 后摄主摄 txd_ov13b10，1 = 前摄 lce_gc13a2（选前摄时内核有 `CAM_START_DEV Success for lce_gc13a2`）。
