@@ -22,6 +22,14 @@ from .sources import WORK, SourceError
 LOGICAL = ('system', 'system_ext', 'product', 'vendor', 'vendor_dlkm', 'system_dlkm', 'odm')
 FSTAB = '/etc/fstab.qcom'
 BT_INIT = '/etc/init/android.hardware.bluetooth@1.1-service-qti.rc'
+# The four Xiaomi MIPP feature keys (#87): framework turns them off in device_features.xml; a Bluetooth init
+# script that already sets any of them is left alone.
+PEN_FEATURES = (
+    'persist.vendor.bluetooth.mipp.supported',
+    'persist.vendor.bluetooth.mipp.pen.supported',
+    'persist.vendor.bluetooth.n83.mipp.pen.supported',
+    'persist.vendor.bluetooth.p81c.mipp.pen.supported',
+)
 # The donor stack compares this string property with ro.product.device.
 # 0 differs from both yupei and the stack's fallback device name, false.
 PEN_INIT = b'''
@@ -157,7 +165,7 @@ def apply_pen_init(img):
         return f'跳过：蓝牙服务段匹配到 {len(target)} 项'
     if len(target[0]) < 3 or not target[0][2].startswith(b'/'):
         return '跳过：蓝牙服务缺少预期的可执行文件路径'
-    if b'mipp.supported' in original:
+    if any(name.encode() in original for name in PEN_FEATURES):
         return '跳过：蓝牙 rc 已含 MIPP 配置，保留原文件'
     replace_file(img, BT_INIT, original.rstrip(b'\n') + b'\n' + PEN_INIT)
     return f'已应用：{BT_INIT}'

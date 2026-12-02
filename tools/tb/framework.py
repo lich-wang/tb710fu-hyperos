@@ -23,6 +23,7 @@ from pathlib import Path
 from xml.dom import minidom
 
 from . import layout, miuicamera
+from .vendor import PEN_FEATURES
 from .backup import file_sha256
 from .sources import WORK, SourceError
 
@@ -208,12 +209,6 @@ def edit_lines(path, fn):
     open(path, 'w', encoding='utf-8', errors='surrogateescape').write('\n'.join(out) + '\n')
 
 
-PEN_FEATURES = (
-    'persist.vendor.bluetooth.mipp.supported',
-    'persist.vendor.bluetooth.mipp.pen.supported',
-    'persist.vendor.bluetooth.n83.mipp.pen.supported',
-    'persist.vendor.bluetooth.p81c.mipp.pen.supported',
-)
 
 
 def use_lenovo_pen_hid(system, product):
