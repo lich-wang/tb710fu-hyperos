@@ -80,12 +80,12 @@ def password():
 def extract(archive, pw=None):
     """image/ of the package into work/stock/<version>/image, every file checked against stock_495.json.
     The password is asked for only when the folder is not there yet (or no longer checks out)."""
-    exe = shutil.which('7zz') or shutil.which('7z')
-    if not exe:
-        raise SourceError('需要 7-Zip（7zz 或 7z）')
     out = os.path.join(stock_dir(), 'image')
     if os.path.isdir(out) and verify_files(out, quiet=True):
         return out
+    exe = shutil.which('7zz') or shutil.which('7z')
+    if not exe:
+        raise SourceError('需要 7-Zip（7zz 或 7z）')
     pw = pw or password()
     tmp = tempfile.mkdtemp(prefix='extract-', dir=_mk(stock_dir()))
     inner = TABLE['archive']['inner_dir']
@@ -105,6 +105,19 @@ def extract(archive, pw=None):
     if not verify_files(out):
         raise SourceError('解压出来的文件和记录不一致')
     return out
+
+
+def prepared():
+    """work/stock/<version>/image when it is already there and every file checks out (no archive, no password,
+    no 7-Zip needed), else None."""
+    out = os.path.join(stock_dir(), 'image')
+    if not os.path.isdir(out):
+        return None
+    print(f'已解压的原厂 {TABLE["version"]}：{out}', flush=True)
+    if verify_files(out):
+        return out
+    print('  有文件不对：改用线刷包重新解压')
+    return None
 
 
 def _mk(d):
@@ -422,8 +435,10 @@ def run(src, package=None, dry_run=False, assume_yes=False, slot_b=False, backup
     serial = (src.sahara or {}).get('chip_serial')
     if not serial:
         raise SourceError('这次 edl 没打印芯片序列号：拔线，长按电源 15–20 秒关机，重新进 9008 再试')
-    archive = fetch(package)
-    img = extract(archive)
+    # without --package, an image/ that is already extracted and checked is enough: nothing to download or unpack
+    img = None if package else prepared()
+    if not img:
+        img = extract(fetch(package))
     p = plan(src, img)
     bdir = full_backup(serial, src, backup_dir)          # both paths write: a full backup comes first
     print(f'这台平板的完整备份：{bdir}（已核对）')

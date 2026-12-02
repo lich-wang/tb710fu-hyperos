@@ -137,7 +137,7 @@ python3 tools/tb710fu.py restore        # 用你这台平板自己的备份写�
 
 想从联想原厂系统重新开始，或者 `restore` 因为分区表变了用不了：`restore-stock` 用联想官方原厂 ZUXOS 1.5.04.495 线刷包恢复
 （会清空数据，不写唯一数据分区；也要先有这台平板的完整备份；包有解压密码，本仓库不提供）。
-包的地址：`https://zsk-cdn.lenovows.com/%E7%9F%A5%E8%AF%86%E5%BA%93/Flash_tool_image/TB710_ZUXOS_1.5.04.495_Tool.7z`（10156610508 字节，sha256 `d225179f…`，工具会核对；`--package` 指向下好的文件，不指定时工具自己下载）。详见 [boot-chain.md](boot-chain.md) 的"恢复联想官方原厂"。已在参考平板上真机恢复成功过。
+包的地址：`https://zsk-cdn.lenovows.com/%E7%9F%A5%E8%AF%86%E5%BA%93/Flash_tool_image/TB710_ZUXOS_1.5.04.495_Tool.7z`（10156610508 字节，sha256 `d225179f…`，工具会核对；`--package` 指向下好的文件，不指定时工具自己下载；`work/stock/1.5.04.495/image` 已经解压好并核对通过时，不指定 `--package` 就直接用它，不用 7z 包、密码和 7-Zip）。详见 [boot-chain.md](boot-chain.md) 的"恢复联想官方原厂"。已在参考平板上真机恢复成功过。
 
 ```bash
 python3 tools/tb710fu.py restore-stock --dry-run --package TB710_ZUXOS_1.5.04.495_Tool.7z

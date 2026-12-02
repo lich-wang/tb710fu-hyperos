@@ -298,6 +298,7 @@ python3 tools/tb710fu.py restore-stock --package TB710_ZUXOS_1.5.04.495_Tool.7z 
 - **B 槽**：联想的清单只写 A 槽。`restore-stock --slot-b` 把 A 槽清单里每一项的同一个原厂文件写到对应的 `_b` 分区（底层固件 + 启动链，32 项），
   要求分区表已经是原厂的（先跑一次不带它的 restore-stock）；不写分区表、super、metadata、userdata，不清数据，槽位属性不变（仍从 A 槽启动）。确认词 `stock`。
 - **已经解压过**：`work/stock/1.5.04.495/image` 里的 100 个文件全部核对通过时不再解压，也不要密码（可以把以前解压好的 `image` 文件夹放到这里）。
+  不指定 `--package` 时先用它：不需要 7z 包（不会去下载），电脑上也不用装 7-Zip；有文件对不上才改用线刷包重新解压。
 
 ## 9008（EDL）
 
