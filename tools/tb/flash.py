@@ -13,8 +13,11 @@ Stages (manifest.json "plan"):
                downgrade; the ABL must already be the one stage first wrote. restore / restore-stock drop the record.
   system       ArmadaOS Freedom is installed next to Android (its installer replaced boot with the kShimC menu and
                re-signed vbmeta / vbmeta_system / recovery): only super + vbmeta_system of the current slot, the
-               latter re-signed with the key the tablet's vbmeta chains to it. Nothing of the boot chain is written,
-               so the menu, Freedom and its signatures stay. first / after-setup refuse while Freedom is installed.
+               latter re-signed with the key the tablet's vbmeta chains to it. When the package changed a partition
+               inside super that vbmeta covers (vendor, odm, vendor_dlkm, system_dlkm), also vbmeta of the current
+               slot: the tablet's own, with only those hashtree descriptors replaced, re-signed with its own key.
+               Nothing else of the boot chain is written, so the menu, Freedom and its chain keys stay.
+               first / after-setup refuse while Freedom is installed.
 restore        boot chain of the current slot (with recovery and abl) + super from the device's own full backup.
 
 What is never done: writing the GPT, the other slot, firmware below the boot chain (abl only as above), or any
@@ -690,6 +693,61 @@ def resign_vbmeta_system(src_img, key_name, out):
     return new
 
 
+def system_vbmeta_changes(top_blob, pkg_top, super_parts, slot):
+    """Names of the partitions inside super whose hashtree descriptors differ between the package's vbmeta and the
+    tablet's (sorted; empty when nothing differs). Raises when anything else differs: a hash descriptor (init_boot,
+    dtbo, vendor_boot), a descriptor only one of them has, or a hashtree descriptor of a partition that is not in
+    the super about to be written; stage system writes none of those."""
+    from . import bootchain
+    lists = [[((t, n), b) for t, n, b in avb.descriptor_list(v) if t in (1, 2)] for v in (top_blob, pkg_top)]
+    dev, new = (dict(x) for x in lists)
+    if len(dev) != len(lists[0]) or len(new) != len(lists[1]):
+        raise SourceError('vbmeta 里同一个分区有不止一个 hash / hashtree 描述符：拒绝')
+    diff = sorted(k for k in dev.keys() | new.keys() if dev.get(k) != new.get(k))
+    bad = [n for t, n in diff if t != 1 or n not in bootchain.VBMETA_TREE or (t, n) not in dev
+           or (t, n) not in new or f'{n}{slot}' not in super_parts]
+    if bad:
+        raise SourceError(f'刷机包 vbmeta 里 {"、".join(sorted(set(bad)))} 的描述符和平板 vbmeta{slot} 里的不一样'
+                          '（联想启动链组件变了）。这种升级要连启动链一起换，装了 Freedom 时不支持：没有写')
+    return [n for _, n in diff]
+
+
+def system_root_vbmeta(top_blob, pkg_top, names, out):
+    """The tablet's vbmeta with the hashtree descriptors of `names` taken from the package's vbmeta, re-signed with
+    the tablet vbmeta's own AOSP test key. Everything else stays: chain descriptors (boot, recovery,
+    vbmeta_system and their keys), other descriptors, rollback index and location, flags. Checked with avbtool and
+    compared descriptor by descriptor before it is used. Returns the parsed result."""
+    from . import bootchain
+    old = avb.parse_vbmeta(top_blob)
+    key_name = (old['key'] or {}).get('name')
+    keys = {'testkey_rsa4096': (bootchain.K4096, 'SHA256_RSA4096'),
+            'testkey_rsa2048': (bootchain.K2048, 'SHA256_RSA2048')}
+    if key_name not in keys:
+        raise SourceError(f'平板 vbmeta 的签名密钥是 {avb.key_str(old["key"])}，本工具签不了：没有写')
+    take = {n: b for t, n, b in avb.descriptor_list(pkg_top) if t == 1 and n in names}
+    want = [take[n] if t == 1 and n in take else b for t, n, b in avb.descriptor_list(top_blob)]
+    key, alg = keys[key_name]
+    src = out + '.descriptors'
+    with open(src, 'wb') as f:
+        f.write(avb.unsigned_vbmeta(top_blob, want))
+    try:
+        bootchain.avbtool('make_vbmeta_image', '--output', out, '--key', key, '--algorithm', alg,
+                          '--rollback_index', old['rollback'], '--rollback_index_location', old['rollback_location'],
+                          '--flags', old['flags'], '--padding_size', bootchain.VBMETA_PAD,
+                          '--include_descriptors_from_image', src)
+    finally:
+        os.remove(src)
+    verify_signature(out)
+    with open(out, 'rb') as f:
+        blob = f.read()
+    new = avb.parse_vbmeta(blob)
+    got = sorted(b for _, _, b in avb.descriptor_list(blob))
+    if got != sorted(want) or new['rollback'] != old['rollback'] or new['flags'] != old['flags'] \
+            or new['rollback_location'] != old['rollback_location'] or avb.key_blob(blob) != avb.key_blob(top_blob):
+        raise SourceError('重签后的 vbmeta 和预期的描述符 / 回滚索引 / flags / 公钥不一致：没有写')
+    return new
+
+
 def run_system(src, pkg, backup_dir=None, dry_run=False, assume_yes=False, variant=None):
     """Stage system: Android next to ArmadaOS Freedom gets a new super + vbmeta_system; the boot chain stays."""
     m = load_package(pkg)
@@ -732,10 +790,10 @@ def run_system(src, pkg, backup_dir=None, dry_run=False, assume_yes=False, varia
     chain = chain[0]
     with open(os.path.join(pkg, 'vbmeta.img'), 'rb') as f:
         pkg_top = f.read()
-    if avb.descriptor_blobs(pkg_top) != avb.descriptor_blobs(top_blob):
-        raise SourceError(f'刷机包 vbmeta 里 vendor、odm、vendor_dlkm、system_dlkm、init_boot、dtbo、vendor_boot 的描述符'
-                          f'和平板 vbmeta{slot} 里的不一样（联想组件变了）。这种升级要连 vbmeta 一起换，'
-                          '装了 Freedom 时不支持：没有写')
+    # vendor / odm / vendor_dlkm / system_dlkm live in super: when the package changed them (#98), the tablet's
+    # vbmeta gets their new hashtree descriptors, the rest of it stays the installer's
+    sup = f'super_{variant}.img'
+    top_changes = system_vbmeta_changes(top_blob, pkg_top, (m['supers'].get(variant) or {}).get('partitions', {}), slot)
     src_name = f'vbmeta_system_{variant}.img'
     with open(os.path.join(pkg, src_name), 'rb') as f:
         pkg_vs = avb.parse_vbmeta(avb.find_vbmeta(f.read()))
@@ -744,9 +802,19 @@ def run_system(src, pkg, backup_dir=None, dry_run=False, assume_yes=False, varia
         raise SourceError(f'刷机包 vbmeta_system 的回滚索引 {pkg_vs["rollback"]} 低于平板上的 '
                           f'{rb_dev.get(chain["rollback_location"])}：会启动不了')
 
-    part_vs, sup = f'vbmeta_system{slot}', f'super_{variant}.img'
+    part_vs, part_top = f'vbmeta_system{slot}', f'vbmeta{slot}'
     target(src, 'super', m['files'][sup]['bytes'])
     with tempfile.TemporaryDirectory(dir=WORK) as t:
+        top_info = None
+        if top_changes:
+            top_img = os.path.join(t, f'vbmeta-{"+".join(top_changes)}.img')
+            system_root_vbmeta(top_blob, pkg_top, top_changes, top_img)
+            if os.path.getsize(top_img) > src.parts[part_top]['bytes']:
+                raise SourceError(f'重签后的 vbmeta 比 {part_top} 分区还大')
+            with open(top_img, 'r+b') as f:       # zeros to the end of the partition (#58)
+                f.truncate(src.parts[part_top]['bytes'])
+            top_info = {'bytes': os.path.getsize(top_img), 'sha256': file_sha256(top_img)}
+            target(src, part_top, top_info['bytes'])
         vs = os.path.join(t, f'vbmeta_system_{variant}-{(chain["key"] or {}).get("name") or "key"}.img')
         resign_vbmeta_system(os.path.join(pkg, src_name), (chain['key'] or {}).get('name'), vs)
         if os.path.getsize(vs) > src.parts[part_vs]['bytes']:
@@ -755,24 +823,35 @@ def run_system(src, pkg, backup_dir=None, dry_run=False, assume_yes=False, varia
             f.truncate(src.parts[part_vs]['bytes'])
         vs_info = {'bytes': os.path.getsize(vs), 'sha256': file_sha256(vs)}
         target(src, part_vs, vs_info['bytes'])
-        no_overlap(src, [(part_vs, src.parts[part_vs]['bytes']), ('super', m['files'][sup]['bytes'])])
+        spans = [(part_vs, src.parts[part_vs]['bytes']), ('super', m['files'][sup]['bytes'])]
         rows = [(part_vs, f'{src_name} 用 {chain["key"]["name"]} 重签、补零到整个分区（{vs_info["bytes"]} 字节，'
                           f'sha256 {vs_info["sha256"]}）'),
                 ('super', file_desc(sup, m['files'][sup]))]
+        if top_info:
+            spans.insert(0, (part_top, top_info['bytes']))
+            rows.insert(0, (part_top, f'平板现在的 vbmeta，{"、".join(top_changes)} 的 hashtree 描述符换成刷机包里的，'
+                                      f'用 {top["key"]["name"]} 重签、补零到整个分区（{top_info["bytes"]} 字节，'
+                                      f'sha256 {top_info["sha256"]}）'))
+        no_overlap(src, spans)
         print(f'\n==== 写入计划（system：装了 ArmadaOS Freedom，只换安卓系统；槽 {slot}，平板 {short_serial(serial)}）====\n'
               f'{plan_lines(rows)}')
         print(f'  小米 {old_v or "（记录里没有版本）"} → {new_v}；{"带" if find else "不带"}查找设备'
               f'（{"按上次刷入的记录" if rec_variant is None else "--variant " + rec_variant}）')
         if not find:
             print('  不带查找设备：用于清过数据、要重新走开机向导时。向导完成后再用 --variant find 换回带查找设备的版本')
-        print(f'不写：boot（kShimC 启动菜单）、vbmeta、recovery、abl、init_boot、dtbo、vendor_boot、{"、".join(found)}、'
-              '另一个槽、GPT、唯一数据分区；安卓数据保留')
+        if top_info:
+            print(f'  {"、".join(top_changes)} 变了（在 super 里），vbmeta 跟着换这几项；它链到 boot（kShimC 菜单）、recovery、'
+                  'vbmeta_system 的描述符和公钥、回滚索引、flags 都照平板原样')
+        print(f'不写：boot（kShimC 启动菜单）、{"" if top_info else "vbmeta、"}recovery、abl、init_boot、dtbo、vendor_boot、'
+              f'{"、".join(found)}、另一个槽、GPT、唯一数据分区；安卓数据保留')
         if dry_run:
             print('\n--dry-run：检查都通过，什么都没写')
             return False
         check_space(m['files'][sup]['bytes'])
         confirm('\n确认写入上面这些分区？', 'flash', assume_yes)
         w = Writer(src, t)
+        if top_info:        # interrupted before super is done: Android fails dm-verity, Freedom is untouched; re-run
+            w.write_file(part_top, top_img, top_info)
         w.write_file(part_vs, vs, vs_info)
         w.write_file('super', os.path.join(pkg, sup), m['files'][sup])
     same_table_after(src, table, flags)

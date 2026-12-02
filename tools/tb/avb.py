@@ -241,6 +241,52 @@ def descriptor_blobs(vb, tags=(1, 2)):
     return sorted(out)
 
 
+def descriptor_list(vb):
+    """Every descriptor of a vbmeta blob in order: [(tag, partition name or None, raw bytes)]. ValueError if
+    malformed. Names are read for hashtree (1), hash (2) and chain partition (4) descriptors."""
+    if vb[:4] != b'AVB0' or len(vb) < 256:
+        raise ValueError('不是 vbmeta')
+    auth, aux = struct.unpack_from('>QQ', vb, 12)
+    d_off, d_size = struct.unpack_from('>QQ', vb, 96)
+    if d_off + d_size > aux:
+        raise ValueError('vbmeta 损坏（描述符超出辅助块）')
+    d = 256 + auth + d_off
+    end = d + d_size
+    _span(vb, d, d_size, '描述符')
+    out = []
+    try:
+        while d + 16 <= end:
+            tag, nbf = struct.unpack_from('>QQ', vb, d)
+            body, nxt = d + 16, d + 16 + nbf
+            if nxt > end:
+                raise ValueError('vbmeta 损坏（描述符越界）')
+            name = None
+            if tag in (1, 2, 4):
+                q = {1: body + 4 + 8 * 3 + 4 * 3 + 8 * 2 + 32, 2: body + 8 + 32, 4: body + 4}[tag]
+                nlen = struct.unpack('>L', _span(vb, q, 4, '描述符', nxt))[0]
+                p = body + 16 + 60 if tag == 4 else q + 16 + 60
+                name = _span(vb, p, nlen, '分区名', nxt).decode(errors='replace')
+            out.append((tag, name, bytes(vb[d:nxt])))
+            d = nxt
+    except struct.error:
+        raise ValueError('vbmeta 损坏（描述符不完整）')
+    return out
+
+
+def unsigned_vbmeta(template, descriptors):
+    """An unsigned vbmeta blob (algorithm NONE) with `template`'s version fields, rollback index and location,
+    flags and release string, and exactly these raw descriptors in this order. Only for avbtool
+    --include_descriptors_from_image, which signs the real image."""
+    if template[:4] != b'AVB0' or len(template) < 256:
+        raise ValueError('不是 vbmeta')
+    data = b''.join(descriptors)
+    aux = data + b'\0' * (-len(data) % 64)
+    h = bytearray(template[:256])
+    struct.pack_into('>QQL', h, 12, 0, len(aux), 0)               # no auth block, aux size, algorithm NONE
+    struct.pack_into('>' + 'Q' * 10, h, 32, *([0] * 8), 0, len(data))
+    return bytes(h) + aux
+
+
 def key_blob(vb):
     """The embedded AVB public key blob of a vbmeta blob (b'' when unsigned). ValueError if malformed."""
     if vb[:4] != b'AVB0' or len(vb) < 256:

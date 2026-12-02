@@ -245,16 +245,22 @@ python3 tools/tb710fu.py flash --stage system --variant find     # 向导完成�
   这个 APK 带平台签名、加入共享 UID `android.uid.finddevice`，Android 不允许用 adb 装成普通应用（`INSTALL_PARSE_FAILED_BAD_SHARED_USER_ID`），只能换 super。
 - 不加 `--variant` 时按上次刷入的记录选；`--variant` 只用于 `--stage system`。
 
-- 只写当前槽的 `vbmeta_system` 和 `super`。`boot`、`vbmeta`、`recovery`、`abl`、`init_boot`、`dtbo`、`vendor_boot`、ARMADA 分区、另一个槽都不写，安卓数据保留。
+- 只写当前槽的 `vbmeta_system` 和 `super`；刷机包改了 super 里由 vbmeta 管的分区时，再加当前槽的 `vbmeta`（见下面）。`boot`、`recovery`、`abl`、`init_boot`、`dtbo`、`vendor_boot`、ARMADA 分区、另一个槽都不写，安卓数据保留。
 - `vbmeta_system`：取刷机包里的那份（带 / 不带查找设备按 `--variant`，没给就按上次刷入的记录），用平板 vbmeta 链里登记的那把测试密钥重签。描述符、回滚索引、flags 都保持刷机包里的；签完验签、核对内嵌公钥，再补零到整个分区。
 - 写之前额外检查：
   - 平板分区表里有 Freedom 的分区；
-  - 刷机包 vbmeta 里的 hash / hashtree 描述符（vendor、odm、vendor_dlkm、system_dlkm、init_boot、dtbo、vendor_boot）和平板 vbmeta 里的完全相同，也就是联想组件没变。不同时拒绝：这种升级要连 vbmeta 一起换，装了 Freedom 时不支持；
+  - 刷机包 vbmeta 里 `init_boot`、`dtbo`、`vendor_boot` 的 hash 描述符和平板 vbmeta 里的完全相同（这些镜像不写）；两边描述符的分区集合相同。不同时拒绝：这种升级要连启动链一起换，装了 Freedom 时不支持；
+  - `vendor`、`odm`、`vendor_dlkm`、`system_dlkm` 在 super 里，随 super 一起写。它们的 hashtree 描述符不同时（例如 #92 给 vendor 加了手写笔的蓝牙 rc），
+    当前槽的 `vbmeta` 也要换（#98）：取平板现在的 vbmeta（安装器写的那份），只把这几项换成刷机包里的；链到 `boot`（kShimC 菜单）、`recovery`、`vbmeta_system`
+    的描述符和公钥、其它描述符、回滚索引和位置、flags 都照原样，用它原来的测试密钥（testkey_rsa4096）重签，验签并逐项核对后补零到整个分区。
+    写入顺序 `vbmeta` → `vbmeta_system` → `super`；super 没写完就断了，安卓过不了 dm-verity，Freedom 不受影响，重跑同一条命令即可（这时 vbmeta 已经一致，不再写）；
   - `vbmeta_system` 的回滚索引不低于平板现值；
   - 本机有这台平板的刷入记录（`work/flash/<芯片序列号>.json`），记录里有版本时不降级。
 - 不要在澎湃 OS 里接受系统自带的更新：它会写另一个槽的启动链。
 - `restore`：只接受分区表和现在一致的备份，也就是装了 Freedom 之后做的那份，所以写回的是安装器的启动链，kShimC 菜单保留。`restore-stock` 会删掉 ARMADA 分区，回到联想原厂。
 - 测试情况：模拟的 edl，用参考平板真实的安装器 vbmeta / vbmeta_system 和真实刷机包。覆盖了：写入，重签结果和安装器对同一个包重签出的描述符逐字节相同；没装 Freedom 时拒绝；装了 Freedom 时第一、二阶段拒绝；联想描述符不同时拒绝；回滚索引低时拒绝；降级时拒绝；没有刷入记录时拒绝；按记录选不带查找设备；链公钥是 testkey_rsa2048 时用 2048 签；签名被篡改时验签不过；`--variant` 覆盖记录、之后按新记录、非 system 阶段拒绝 `--variant`。
+- 换 `vbmeta`（#98）的测试情况：模拟的 edl，用参考平板装 Freedom 后的真实 vbmeta 和真实刷机包（带 #92，vendor 变了）：vendor 没变时不写 vbmeta；变了时写 vbmeta，
+  公钥、三条链式描述符、回滚位置照原样；super 中途断线后重跑补完；另一个槽不动；dtbo 描述符不同、或 vendor 不在要写的 super 里时拒绝。真机还没做。
 - **真机（2026-11-25，参考平板，装着 Freedom 20261122）**：小米 OS4.0.5.0 → OS4.0.12.0。第一次写入带查找设备的版本后安卓卡在开机向导
   （上面说的清数据 + 查找设备）；`--variant nofind` 过向导、进桌面，再 `--variant find` 换回，数据保留；每次只写 super + vbmeta_system，
   读回一致，`verifiedbootstate=green`，kShimC 菜单和 Freedom 没动。
