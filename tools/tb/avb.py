@@ -215,6 +215,8 @@ def parse_vbmeta(vb):
             d = body + nbf
     except struct.error:
         raise ValueError('vbmeta 损坏（描述符不完整）')
+    if d != end:
+        raise ValueError('vbmeta 损坏（描述符区末尾有不完整的条目）')
     return r
 
 
@@ -238,6 +240,8 @@ def descriptor_blobs(vb, tags=(1, 2)):
         if tag in tags:
             out.append(bytes(vb[d:d + 16 + nbf]))
         d += 16 + nbf
+    if d != end:
+        raise ValueError('vbmeta 损坏（描述符区末尾有不完整的条目）')
     return sorted(out)
 
 
@@ -270,6 +274,8 @@ def descriptor_list(vb):
             d = nxt
     except struct.error:
         raise ValueError('vbmeta 损坏（描述符不完整）')
+    if d != end:
+        raise ValueError('vbmeta 损坏（描述符区末尾有不完整的条目）')
     return out
 
 
