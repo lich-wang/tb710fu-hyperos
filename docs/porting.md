@@ -105,6 +105,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
 
 - **#6（vendor/odm）✅**：`tb710fu.py vendor`。
   - vendor 修改 `etc/fstab.qcom`：每个逻辑分区加一条 erofs 条目，`avb=` 保留；
+  - 刷新率（#97）：yupei 原版 ODM 启用 `ro.vendor.fps.switch.default=true`。构建时核对 TB710FU 的 `build.prop` 和联想显示属性映射，再补入开关并为该键添加 `vendor_display_prop` 的精确布尔映射。已有冲突配置或文件结构不匹配时保留原件，在终端和 `vendor.json` 记录原因。联想 495 + OS4.0.12.0.XPZCNXM 已在交互中验证 90/120 Hz；519 和交互时达到 144 Hz 仍待验证。
   - 做法是用 e2fsprogs 原地修改 ext4（先 `e2fsck -E unshare_blocks` 去掉 Android 的块去重，再用 debugfs 替换文件，保留权限、属主和 SELinux 标签，最后收缩）；
   - odm、vendor_dlkm、system_dlkm 原样；四个镜像都去掉了 AVB footer，由构建重签；
   - 用 CN 414 实测：3820 个条目里只有 fstab 不同，`e2fsck -fn` 干净，vendor 从 1.8 GB 变成 2.0 GB（拆开共用块后多出约 250 MB）；

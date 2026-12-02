@@ -2,7 +2,7 @@
 
   vendor       Lenovo stock + an erofs entry next to every ext4 logical partition in
                /etc/fstab.qcom (the Xiaomi system, system_ext and product are EROFS); avb= flags are kept.
-               A matching Bluetooth init script also gets the Lenovo pen action (#87).
+               Matching Lenovo configurations also get the pen action (#87) and the yupei refresh switch (#97).
   odm, vendor_dlkm, system_dlkm   Lenovo stock, unchanged
 
 Output: work/build/vendor/<Lenovo source>/<name>.img, plain filesystems with the AVB footer and hashtree removed
@@ -21,6 +21,9 @@ from .sources import WORK, SourceError
 
 LOGICAL = ('system', 'system_ext', 'product', 'vendor', 'vendor_dlkm', 'system_dlkm', 'odm')
 FSTAB = '/etc/fstab.qcom'
+FPS_SWITCH = b'ro.vendor.fps.switch.default'
+DISPLAY_PROP = b'u:object_r:vendor_display_prop:s0'
+PROPERTY_CONTEXTS = '/etc/selinux/vendor_property_contexts'
 BT_INIT = '/etc/init/android.hardware.bluetooth@1.1-service-qti.rc'
 # The four Xiaomi MIPP feature keys (#87): framework turns them off in device_features.xml; a Bluetooth init
 # script that already sets any of them is left alone.
@@ -171,8 +174,64 @@ def apply_pen_init(img):
     return f'已应用：{BT_INIT}'
 
 
+def apply_refresh_switch(img):
+    """Restore yupei's switch and label it with Lenovo's readable display property type (#97)."""
+    files = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for path in ('/build.prop', PROPERTY_CONTEXTS):
+            info = debugfs(img, f'stat {path}', missing_ok=path)
+            if info is None:
+                return f'跳过：没有 {path}'
+            inode = re.search(r'(?m)^Inode:\s+\d+\s+Type:\s+(\S+)', info)
+            if not inode:
+                raise SourceError(f'debugfs 无法读取 {path} 的 inode 类型')
+            if inode.group(1) != 'regular':
+                return f'跳过：{path} 不是普通文件'
+            local = os.path.join(tmp, os.path.basename(path))
+            debugfs(img, f'dump {path} {local}')
+            with open(local, 'rb') as source:
+                files[path] = source.read()
+
+    props = [line.partition(b'=') for line in files['/build.prop'].splitlines()]
+    device = [v.strip() for k, _, v in props if k.strip() == b'ro.product.vendor.device']
+    if device != [b'TB710FU']:
+        return '跳过：vendor 机型不匹配或不唯一'
+    values = [v.strip() for k, _, v in props if k.strip() == FPS_SWITCH]
+    if values and values != [b'true']:
+        return '跳过：刷新率开关已有其他值或重复定义'
+
+    rules = [line.split() for line in files[PROPERTY_CONTEXTS].splitlines() if line.strip()]
+    anchors = [r[1:] for r in rules if r[0] == b'ro.vendor.display.']
+    if len(anchors) != 1 or anchors[0] not in ([DISPLAY_PROP], [DISPLAY_PROP, b'prefix'],
+                                               [DISPLAY_PROP, b'prefix', b'string']):
+        return '跳过：未找到唯一的联想显示属性前缀映射'
+    exact_rule = [FPS_SWITCH, DISPLAY_PROP, b'exact', b'bool']
+    existing = [r for r in rules if r[0] == FPS_SWITCH]
+    if existing and existing != [exact_rule]:
+        return '跳过：刷新率开关已有其他属性映射或重复定义'
+    for rule in rules:
+        name = rule[0]
+        if (name not in (b'ro.vendor.', FPS_SWITCH) and name.startswith(b'ro.vendor.') and
+                FPS_SWITCH.startswith(name) and rule[2:3] != [b'exact']):
+            return '跳过：已有更具体的 vendor 属性前缀覆盖刷新率开关'
+
+    # Validate both halves before changing either file. A failed write aborts the temporary image build.
+    additions = []
+    if not values:
+        additions.append(('/build.prop', FPS_SWITCH + b'=true'))
+    if not existing:
+        additions.append((PROPERTY_CONTEXTS, b' '.join(exact_rule)))
+    for path, line in additions:
+        original = files[path]
+        newline = b'' if original.endswith(b'\n') else b'\n'
+        replace_file(img, path, original + newline + line + b'\n')
+    if not additions:
+        return '已存在：属性值和标签均匹配'
+    return '已应用：' + '、'.join(path for path, _ in additions)
+
+
 def edit_vendor(src, dest):
-    """Add EROFS fstab entries and, on matching Bluetooth configs, the pen init action."""
+    """Add EROFS fstab entries and apply matching pen and refresh configurations."""
     strip_footer(src, dest)
     e2fsck, resize = e2tool('e2fsck'), e2tool('resize2fs')
     with open(dest, 'r+b') as f:                    # room to unshare the deduplicated blocks
@@ -189,12 +248,13 @@ def edit_vendor(src, dest):
     if added:
         replace_file(dest, FSTAB, new.encode())
     pen_status = apply_pen_init(dest)
+    refresh_status = apply_refresh_switch(dest)
     if not fsck_clean(dest):
         raise SourceError('vendor: 改完后 e2fsck 检查不干净')
     run(resize, '-M', dest)
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
-    return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status,
+    return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'refresh_switch': refresh_status,
             'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
             'after_sha256': hashlib.sha256(new.encode()).hexdigest()}
 
@@ -280,5 +340,7 @@ def report(out, res):
         print(f'vendor {c["file"]}：加了 erofs 条目 {", ".join(c["erofs_added"]) or "（已有，没改）"}')
         if 'pen_hid' in c:
             print(f'vendor 手写笔 HID：{c["pen_hid"]}')
+        if 'refresh_switch' in c:
+            print(f'vendor 刷新率开关：{c["refresh_switch"]}')
     print(f'\n✅ {out}')
     return True
