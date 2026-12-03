@@ -57,4 +57,4 @@ Windows 上的构建步骤在 Cygwin 里跑（Cygwin 的 Python 运行 `tb710fu.
 | [`superpatch.py`](superpatch.py) | 预构建刷机包里 super_nofind 的块补丁（只在随包附带刷机包时用） |
 | [`toolchain/`](toolchain/) | 依赖的构建与发布脚本（[`../.github/workflows/kit-release.yml`](../.github/workflows/kit-release.yml) 调用） |
 
-发布：推送标签 `kit-vYYYY.MM.DD`，`kit-release` 工作流在 macOS / Windows runner 上构建资产，组装工具包并创建 Release。
+发布：推送语义化版本标签 `v<主>.<次>.<修订>`（例如 `v0.0.1`），`kit-release` 工作流在 macOS / Windows runner 上构建资产，组装工具包并创建 Release。

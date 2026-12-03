@@ -63,6 +63,14 @@ def setup():
     DEV = Device(P)
 
 
+def version():
+    try:
+        with open(os.path.join(KIT, 'kit', 'VERSION'), encoding='utf-8') as f:
+            return 'v' + f.read().strip()
+    except OSError:
+        return '开发版'
+
+
 def edl_commit():
     for f in glob.glob(os.path.join(os.path.dirname(os.__file__), '**', 'edlclient-*.dist-info', 'direct_url.json'),
                        recursive=True):
@@ -692,7 +700,7 @@ def main():
             def hdr():
                 return header(DEV.probe())
 
-            choice = SCREEN.menu(f'{MODEL} 刷机工具 · {P.name}', hdr, items,
+            choice = SCREEN.menu(f'{MODEL} 刷机工具 {version()} · {P.name}', hdr, items,
                                  '↑↓ 选择  回车 确认  按编号直达  q 退出', start=sel)
             if choice in (None, 'q'):
                 return 0

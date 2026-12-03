@@ -19,6 +19,10 @@
 
 电脑：macOS、Linux；Windows 在 WSL2 里用（还没有人实测过，步骤见 [docs/testing.md](docs/testing.md) 的「Windows（WSL2）」）。
 
+> **不想自己装环境**：用 Windows / macOS 刷机工具包（[Releases](https://github.com/lich-wang/tb710fu-hyperos/releases) 下载，说明见 [kit/README.md](kit/README.md)）。
+> 解压后双击启动脚本，文字界面里按菜单：环境检查自动下载全部依赖 → 自动下载小米官方包 → 备份 → 本机构建 → 进 9008 刷入
+> （安卓里打开 USB 调试即可自动进 9008）。真正干活的仍是本仓库的 `tools/tb710fu.py`，检查和确认步骤一样。
+
 > **推荐用 AI Agent 来做**：让一个能执行命令的 AI 编程 Agent 先读 [`AGENT.md`](AGENT.md)。
 > 它只用仓库里的脚本，遇到问题不刷机，整理好报告给你看过后用 `gh` 提 issue；进 9008、写入前的确认都由你来做。
 
@@ -72,6 +76,7 @@ tools/          tb710fu.py + tb/：doctor 环境检查、check 是否信任测�
                 import 导入小米 OTA、vendor / framework 构建、bootchain 启动链与签名、package 刷机包、
                 flash / restore 9008 写入与写回、restore-stock 恢复联想官方原厂（restore 用不了时；同样要完整备份）、report 刷机报告信息
                 make_super.py、erofs_meta.py（构建用到）、lp_unpack.py、research/（研究脚本）、ci/、mac/displaymode.swift
+kit/            Windows / macOS 刷机工具包（文字界面、环境检查与下载、构建、进 9008；toolchain/ 是依赖的构建和发布脚本）
 hyperos/        笔按键映射、NCM overlay 源码
 extras/         Mac 无线副屏色彩测量与描述文件
 docs/           文档

@@ -51,6 +51,7 @@ def main():
             info.filename = f'{name}/{info.filename}'
             z.writestr(info, data)
         z.writestr(f'{name}/COMMIT', commit + '\n')
+        z.writestr(f'{name}/kit/VERSION', a.tag.lstrip('v') + '\n')
         z.writestr(f'{name}/kit/deps.lock.json', json.dumps(lock, indent=2) + '\n')
         z.writestr(f'{name}/kit/bootstrap.txt', '\n'.join(boot) + '\n')
         for launcher in ('flash-mac.command', 'flash-windows.cmd'):

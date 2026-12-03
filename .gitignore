@@ -33,3 +33,4 @@ edl_config.json
 /kit/deps.lock.json
 /kit/bootstrap.txt
 !/kit/toolchain/*.txt
+/kit/VERSION

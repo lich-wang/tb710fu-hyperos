@@ -11,3 +11,4 @@ liblzma-devel
 xz
 tar
 gzip
+curl

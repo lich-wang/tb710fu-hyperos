@@ -1,14 +1,15 @@
 name: kit-release
 
 # Builds the Windows / macOS flash kit (see kit/README.md) and publishes it as a GitHub Release.
-# Push a tag kit-vYYYY.MM.DD (or run manually with a tag) to release; a manual run without "publish" only builds.
+# Push a semantic version tag v<major>.<minor>.<patch> (v0.0.1, ...) to release; a manual run without "publish"
+# only builds (the assets stay as workflow artifacts).
 on:
   push:
-    tags: ['kit-v*']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (kit-v…)'
+        description: 'Release tag (v0.0.1, …)'
         required: true
       publish:
         description: 'Create the release'
@@ -86,10 +87,10 @@ jobs:
           name: kit
           path: dist/
       - name: Publish
-        if: startsWith(github.ref, 'refs/tags/kit-v') || github.event.inputs.publish == 'true'
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "刷机工具包 $TAG" \
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "TB710FU 刷机工具包 $TAG" \
             --notes "Windows / macOS 刷机工具包，用法见 kit/README.md。下载 TB710FU-flashkit-$TAG.zip 解压后运行 flash-windows.cmd 或 flash-mac.command；其余文件由工具在“环境检查”时自动下载，不用手动下载。"
