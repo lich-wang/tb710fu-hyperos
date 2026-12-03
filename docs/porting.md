@@ -111,7 +111,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     依赖小米 TEE 里的 TA，联想固件上没有，搬过来也用不了。vendor 步骤加一个空的 IMTService（`tools/mtdstub/`，只链接 `libbinder_ndk`）：
     每个调用立即返回空字符串、-1、false、空数组或空结果，不保存任何东西、不编造设备身份。查找设备拿到空 FID 后判定没有 TEE 凭据，
     改用小米服务器发的软件凭据（它给没有 TEE 的设备准备的路径）。不能抛 service-specific 异常：查找设备只捕获 `RemoteException`，会崩溃。
-    加进去的：`bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-stub`（仓库里编好的二进制，sha256 见 `tools/mtdstub/mtdstub.sha256`，
+    加进去的：`bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-stub`（仓库里编好的二进制，sha256 见 `tools/mtdstub/mtdstub.sha256`，NDK 30.0.16248370 下
     `tools/mtdstub/build.sh` 用 NDK 重新编译应得到同一个文件）、`etc/init/…-stub.rc`（`class hal`，`user nobody`）、VINTF 片段（V1，
     vendor 进程注册 VINTF 服务必须声明）、`vendor_file_contexts`/`vendor_service_contexts` 各一行、`vendor_sepolicy.cil` 里自己的域
     `tb_mtdstub`（只有 init 启动、向 servicemanager 注册，以及 platform_app、system_app、system_server 查找和调用）。平台类型按
