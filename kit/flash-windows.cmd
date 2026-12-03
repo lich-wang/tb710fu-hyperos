@@ -47,9 +47,12 @@ endlocal
 exit /b
 
 :hash
+rem certutil's output goes through a file: for /f over a command with quoted arguments is parsed unreliably
 set "GOT="
 if not exist "%F%" exit /b
-for /f "skip=1 tokens=* delims=" %%h in ('certutil -hashfile "%F%" SHA256') do if not defined GOT set "GOT=%%h"
+certutil -hashfile "%F%" SHA256 > "%F%.sha256" 2>nul || exit /b
+for /f "usebackq skip=1 tokens=* delims=" %%h in ("%F%.sha256") do if not defined GOT set "GOT=%%h"
+del "%F%.sha256"
 if defined GOT set "GOT=%GOT: =%"
 exit /b
 

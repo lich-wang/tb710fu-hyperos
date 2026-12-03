@@ -652,7 +652,7 @@ MENU = [
     ('1', '检查平板（设备档案、ABL、分区表）', ['check'], False, True),
     ('b', '完整备份（约 15 分钟、25 GB；构建和写入都要用）', ['backup'], False, True),
     ('u', '试一下 USB 连接（进 9008 只读一次分区表，然后让平板重启）', ['usb'], False, True),
-    (None, '── 构建（不连平板，约 1 小时）──', None, False, False),
+    (None, '── 构建（不连平板；macOS 约 5 分钟，Windows 约 30 分钟）──', None, False, False),
     ('m', '构建刷机包：取联想组件 → 导入小米包 → vendor → framework → 启动链 → 打包', ['build'], False, False),
     (None, '── 装着 Freedom（只换安卓系统，kShimC 和 Freedom 不动）──', None, False, False),
     ('2', '换安卓系统（带 / 不带查找设备按上次记录）', ['flash', '--stage', 'system'], True, True),
