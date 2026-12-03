@@ -1,0 +1,10 @@
+# sourced by the Windows-tool wrappers: convert every argument that is an existing POSIX path (or a path whose
+# parent exists, for output files) into a Windows path, so native Windows programs (java, zipalign) can open it.
+winargs=()
+for a in "$@"; do
+    case "$a" in
+        /*) if [ -e "$a" ] || [ -d "$(dirname "$a")" ]; then a=$(cygpath -w "$a"); fi ;;
+    esac
+    winargs+=("$a")
+done
+KIT_RT=$(cd "$(dirname "$0")/../../.." && pwd)      # runtime/windows-x64 (wrappers live in cygwin/usr/local/bin)

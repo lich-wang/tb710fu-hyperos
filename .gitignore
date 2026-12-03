@@ -26,3 +26,10 @@ __pycache__/
 !/firmware/lenovo-zuxos-495/xbl_s_devprg_ns.melf
 edl_config.json
 /tools/venv/
+# kit: dependencies downloaded by the environment check, downloads and its working directory
+/runtime/
+/downloads/
+/COMMIT
+/kit/deps.lock.json
+/kit/bootstrap.txt
+!/kit/toolchain/*.txt

@@ -1,0 +1,24 @@
+#!/bin/bash
+# Pack the Windows build toolchain asset from a *runtime* Cygwin root (installed with only the runtime packages,
+# see kit/toolchain/cygwin-packages.txt) plus the tools built by cygwin-build.sh and the kit's wrappers.
+# Symlinks are dereferenced (tar -h): Cygwin symlinks are special files that do not survive a plain copy.
+# Usage (inside Cygwin): cygwin-package.sh <runtime-root> <cygwin-build output> <wrappers dir> <out .tar.gz>
+set -euo pipefail
+RTROOT=$(cd "$1" && pwd); BUILT=$(cd "$2" && pwd); WRAP=$(cd "$3" && pwd); OUT=$4
+STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
+mkdir -p "$STAGE/cygwin"
+( cd "$RTROOT" && tar -chf - --exclude=./var/cache --exclude=./usr/share/doc --exclude=./usr/share/man \
+    --exclude=./usr/share/info --exclude=./usr/share/locale --exclude=./usr/include --exclude='*.a' \
+    --exclude=./etc/setup --exclude=./usr/lib/python3.12/test --exclude='__pycache__' \
+    ./bin ./etc ./lib ./usr ) | tar -xf - -C "$STAGE/cygwin"
+mkdir -p "$STAGE/cygwin/usr/local/bin" "$STAGE/cygwin/tmp"
+cp "$BUILT"/bin/*.exe "$STAGE/cygwin/usr/local/bin/"
+cp "$WRAP"/* "$STAGE/cygwin/usr/local/bin/"
+chmod +x "$STAGE/cygwin/usr/local/bin/"*
+# every DLL the built tools load must be in the runtime root
+missing=$(for f in "$STAGE"/cygwin/usr/local/bin/*.exe; do cygcheck "$f" 2>/dev/null; done \
+    | grep -i '\.dll' | grep -iv 'windows\\system32' | sed 's/^ *//' | sort -u \
+    | while read -r d; do [ -e "$STAGE/cygwin/bin/$(basename "$(cygpath -u "$d")")" ] || echo "$d"; done)
+[ -z "$missing" ] || { echo "DLLs missing from the runtime root:"; echo "$missing"; exit 1; }
+tar -czf "$OUT" -C "$STAGE" cygwin
+ls -la "$OUT"

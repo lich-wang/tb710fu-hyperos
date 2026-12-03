@@ -1,0 +1,13 @@
+# Cygwin packages needed to run cygwin-build.sh (build root)
+gcc-core
+make
+autoconf
+automake
+libtool
+pkg-config
+libuuid-devel
+zlib-devel
+liblzma-devel
+xz
+tar
+gzip

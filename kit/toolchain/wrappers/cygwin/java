@@ -1,0 +1,3 @@
+#!/bin/bash
+. "$(dirname "$0")/_winargs"
+exec "$KIT_RT/jre/bin/java.exe" "${winargs[@]}"

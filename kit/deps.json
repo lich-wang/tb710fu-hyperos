@@ -1,0 +1,136 @@
+{
+  "comment": "工具包的外部依赖：都不进仓库。环境检查时用 aria2c 按这里的地址下载，核对大小和 sha256 后解压到 runtime/<平台>/<目标>。\"release\" 来源的条目是本仓库 Release 里 CI 构建的资产，地址和 sha256 在发布时写进 deps.lock.json。 \"strip\": 1 = 压缩包里只有一个顶层目录，解压时去掉这一层。",
+  "schema": 1,
+  "platforms": {
+    "macos-arm64": [
+      {
+        "id": "runtime",
+        "what": "Python 3.12（python-build-standalone 20261020）+ edlclient 3.62（bkerler/edl 1cda1a6）及依赖 + libusb 1.0.30 + aria2c 1.37.0",
+        "source": "release",
+        "asset": "runtime-macos-arm64.tar.gz",
+        "target": "",
+        "bootstrap": true
+      },
+      {
+        "id": "toolchain",
+        "what": "e2fsprogs 1.47.4、erofs-utils 1.9.4、lz4 1.10.0、zstd 1.5.7（kit/toolchain/macos-build.sh 从源码编译）",
+        "source": "release",
+        "asset": "toolchain-macos-arm64.tar.gz",
+        "target": "toolchain"
+      },
+      {
+        "id": "platform-tools",
+        "what": "Android SDK Platform-Tools 37.0.1（adb）",
+        "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-darwin.zip",
+        "bytes": 16110554,
+        "sha256": "ee39ad5967e95c2a07f04dbcbde96b1a0c916ba376096db5d2f498b7727a5d1d",
+        "target": "platform-tools",
+        "license": "Android SDK License",
+        "strip": 1
+      },
+      {
+        "id": "build-tools",
+        "what": "Android SDK Build-Tools 36.0.0（zipalign、apksigner）",
+        "url": "https://dl.google.com/android/repository/build-tools_r36_macosx.zip",
+        "bytes": 79121749,
+        "sha256": "04e7f3a72044de4926fa038fa0e251a37bba1e1c3fb8beab6f8401bfd9eb4bf3",
+        "target": "build-tools",
+        "license": "Android SDK License",
+        "strip": 1
+      },
+      {
+        "id": "jre",
+        "what": "Eclipse Temurin JRE 21.0.13.1+2",
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_aarch64_mac_hotspot_21.0.13.1_2.tar.gz",
+        "bytes": 47946379,
+        "sha256": "848feb1906c7de79de4f8391636042193fbd46eff86e26299506c4656f62c260",
+        "target": "jre",
+        "license": "GPL-2.0 with Classpath Exception",
+        "strip": 1
+      },
+      {
+        "id": "apktool",
+        "what": "Apktool 3.0.3",
+        "url": "https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar",
+        "bytes": 15478013,
+        "sha256": "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423",
+        "target": "apktool",
+        "license": "Apache-2.0"
+      },
+      {
+        "id": "7zip",
+        "what": "7-Zip 26.00（7zz，读联想官方 .7z 包）",
+        "url": "https://www.7-zip.org/a/7z2600-mac.tar.xz",
+        "bytes": 1850044,
+        "sha256": "8a2ea734b52b2cb7d568f5f13e0a137bea3004b221bdbee53197728a9051c849",
+        "target": "7zip",
+        "license": "LGPL-2.1 / BSD-3-Clause / unRAR restriction"
+      }
+    ],
+    "windows-x64": [
+      {
+        "id": "runtime",
+        "what": "Python 3.12（python-build-standalone 20261020）+ edlclient 3.62（bkerler/edl 1cda1a6）及依赖 + OpenSSL 3.5.9（conda-forge）",
+        "source": "release",
+        "asset": "runtime-windows-x64.zip",
+        "target": "",
+        "bootstrap": true
+      },
+      {
+        "id": "toolchain",
+        "what": "Cygwin 运行库 + Cygwin Python 3.12 + e2fsprogs 1.47.4、erofs-utils 1.9.4、lz4 1.10.0、zstd 1.5.7、p7zip、aria2（kit/toolchain/cygwin-build.sh）",
+        "source": "release",
+        "asset": "toolchain-windows-x64.tar.gz",
+        "target": ""
+      },
+      {
+        "id": "platform-tools",
+        "what": "Android SDK Platform-Tools 37.0.1（adb）",
+        "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-win.zip",
+        "bytes": 8044989,
+        "sha256": "45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99",
+        "target": "platform-tools",
+        "license": "Android SDK License",
+        "strip": 1
+      },
+      {
+        "id": "build-tools",
+        "what": "Android SDK Build-Tools 36.0.0（zipalign、apksigner）",
+        "url": "https://dl.google.com/android/repository/build-tools_r36_windows.zip",
+        "bytes": 58699878,
+        "sha256": "aa1095cb14d83e483818a748a2c06faaeb8e601561b06a356a119a1b2ca280d3",
+        "target": "build-tools",
+        "license": "Android SDK License",
+        "strip": 1
+      },
+      {
+        "id": "jre",
+        "what": "Eclipse Temurin JRE 21.0.13.1+2",
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip",
+        "bytes": 49108427,
+        "sha256": "e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1",
+        "target": "jre",
+        "license": "GPL-2.0 with Classpath Exception",
+        "strip": 1
+      },
+      {
+        "id": "apktool",
+        "what": "Apktool 3.0.3",
+        "url": "https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar",
+        "bytes": 15478013,
+        "sha256": "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423",
+        "target": "apktool",
+        "license": "Apache-2.0"
+      },
+      {
+        "id": "zadig",
+        "what": "Zadig 2.9（9008 换 WinUSB 驱动）",
+        "url": "https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe",
+        "bytes": 5334088,
+        "sha256": "4ecaa95df3da3621486a043aef8b3050b8bafe7c901402871e816229ef82039b",
+        "target": "zadig",
+        "license": "GPL-3.0"
+      }
+    ]
+  }
+}
