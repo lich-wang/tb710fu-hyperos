@@ -92,6 +92,21 @@ def aria2(root):
     return None
 
 
+_ARIA2_FLAGS = {}
+
+
+def aria2_flags(a):
+    """Options every aria2c call adds. --async-dns=false makes a c-ares build use the system resolver (Cygwin's
+    c-ares does not know the Windows DNS servers); builds without c-ares (the macOS one) do not have the option."""
+    if a not in _ARIA2_FLAGS:
+        try:
+            out = subprocess.run([a, '--version'], capture_output=True, text=True, timeout=30).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ''
+        _ARIA2_FLAGS[a] = ['--async-dns=false'] if 'Async DNS' in out else []
+    return _ARIA2_FLAGS[a]
+
+
 def download(it, root, say):
     """File of `it` in the download cache, complete and checked (downloads or resumes it)."""
     os.makedirs(CACHE, exist_ok=True)
@@ -106,7 +121,7 @@ def download(it, root, say):
     for attempt in range(3):
         if a:
             say(f'  aria2c 下载 {name}（{it["bytes"] / 2**20:.1f} MiB）')
-            cmd = [a, '-c', '-x', '8', '-s', '8', '--max-tries=10', '--retry-wait=5', '--file-allocation=none', '--async-dns=false',
+            cmd = [a, *aria2_flags(a), '-c', '-x', '8', '-s', '8', '--max-tries=10', '--retry-wait=5', '--file-allocation=none',
                    '--auto-file-renaming=false', '--allow-overwrite=true', '--console-log-level=warn',
                    '--summary-interval=0', f'--checksum=sha-256={it["sha256"]}', '-d', CACHE, '-o', name, it['url']]
             r = subprocess.run(cmd)

@@ -534,8 +534,8 @@ def xiaomi_download():
         if not a:
             print('✗ 还没有 aria2c：先选 e 环境检查')
             return False
-        cmd = [a, '-c', '-x', '16', '-s', '16', '-k', '4M', '--max-tries=20', '--retry-wait=10',
-               '--file-allocation=none', '--auto-file-renaming=false', '--allow-overwrite=true', '--async-dns=false',
+        cmd = [a, *envcheck.aria2_flags(a), '-c', '-x', '16', '-s', '16', '-k', '4M', '--max-tries=20', '--retry-wait=10',
+               '--file-allocation=none', '--auto-file-renaming=false', '--allow-overwrite=true',
                '--summary-interval=10', '--console-log-level=warn', '-d', WORK, '-o', name, url]
         if subprocess.run(cmd).returncode != 0 or os.path.getsize(dest) != size:
             print('\n✗ 没下载完：再选一次会接着下')
