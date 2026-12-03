@@ -7,7 +7,9 @@ set -euo pipefail
 RTROOT=$(cd "$1" && pwd); BUILT=$(cd "$2" && pwd); WRAP=$(cd "$3" && pwd); OUT=$4
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/cygwin"
-( cd "$RTROOT" && tar -chf - --exclude=./var/cache --exclude=./usr/share/doc --exclude=./usr/share/man \
+# dangling symlinks (their target is not installed) cannot be dereferenced: leave them out
+( cd "$RTROOT" && find ./bin ./etc ./lib ./usr -xtype l ) > "$STAGE/dangling"
+( cd "$RTROOT" && tar -chf - --exclude-from="$STAGE/dangling" --exclude=./var/cache --exclude=./usr/share/doc --exclude=./usr/share/man \
     --exclude=./usr/share/info --exclude=./usr/share/locale --exclude=./usr/include --exclude='*.a' \
     --exclude=./etc/setup --exclude=./usr/lib/python3.12/test --exclude='__pycache__' \
     ./bin ./etc ./lib ./usr ) | tar -xf - -C "$STAGE/cygwin"
