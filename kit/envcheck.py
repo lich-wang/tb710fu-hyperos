@@ -60,9 +60,28 @@ def installed(root, it):
     return bool(paths) and all(os.path.lexists(os.path.join(dest, n)) for n in paths)
 
 
+def stamp_sha(root, it):
+    try:
+        with open(stamp_path(root, it), encoding='utf-8') as f:
+            return json.load(f).get('sha256')
+    except (OSError, ValueError):
+        return None
+
+
 def status(root, items):
-    """[(item, state)] with state ok / missing / unpinned (a release asset without a lock entry)."""
-    return [(it, 'unpinned' if not it.get('sha256') else 'ok' if installed(root, it) else 'missing') for it in items]
+    """[(item, state)] with state ok / missing / unpinned (a release asset without a lock entry) / restart.
+
+    The bootstrap item (the runtime this program runs in) belongs to the launcher, which installs and replaces it
+    before starting Python; here it is only compared with the lock (restart = the launcher has to update it)."""
+    out = []
+    for it in items:
+        if not it.get('sha256'):
+            out.append((it, 'unpinned'))
+        elif it.get('bootstrap'):
+            out.append((it, 'ok' if stamp_sha(root, it) == it['sha256'] else 'restart'))
+        else:
+            out.append((it, 'ok' if installed(root, it) else 'missing'))
+    return out
 
 
 def aria2(root):
@@ -189,6 +208,10 @@ def ensure(root, items, say):
             continue
         if st == 'unpinned':
             say(f'✗ {it["what"]}：这份工具包没有它的发布地址（kit/deps.lock.json），请从 Release 下载完整的工具包')
+            bad.append(it)
+            continue
+        if st == 'restart':
+            say(f'✗ {it["what"]}：不是这个版本的工具包要的那一份。退出后重新运行启动脚本，它会更新运行时')
             bad.append(it)
             continue
         say(f'→ {it["what"]}')
