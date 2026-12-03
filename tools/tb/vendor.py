@@ -2,7 +2,8 @@
 
   vendor       Lenovo stock + an erofs entry next to every ext4 logical partition in
                /etc/fstab.qcom (the Xiaomi system, system_ext and product are EROFS); avb= flags are kept.
-               Matching Lenovo configurations also get the pen action (#87) and the yupei refresh switch (#97).
+               Matching Lenovo configurations also get the pen action (#87), the yupei refresh switch (#97)
+               and an empty IMTService for Find Device (#89, tools/mtdstub/).
   odm, vendor_dlkm, system_dlkm   Lenovo stock, unchanged
 
 Output: work/build/vendor/<Lenovo source>/<name>.img, plain filesystems with the AVB footer and hashtree removed
@@ -41,6 +42,81 @@ on boot && property:ro.product.vendor.device=TB710FU && property:ro.product.devi
 '''
 
 PASS = ('odm', 'vendor_dlkm', 'system_dlkm')
+
+# Empty IMTService for Find Device (#89): source and build script in tools/mtdstub/.
+MTD_INSTANCE = 'vendor.xiaomi.hardware.aidl.mtdservice.IMTService/default'
+MTD_STUB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'mtdstub', 'mtdstub')
+MTD_BIN = '/bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-stub'
+MTD_RC = '/etc/init/vendor.xiaomi.hardware.aidl.mtdservice-stub.rc'
+MTD_VINTF = '/etc/vintf/manifest/vendor.xiaomi.hardware.aidl.mtdservice-stub.xml'
+SEPOLICY = '/etc/selinux/vendor_sepolicy.cil'
+PLAT_PUB = '/etc/selinux/plat_pub_versioned.cil'
+SEPOLICY_VERS = '/etc/selinux/plat_sepolicy_vers.txt'
+FILE_CONTEXTS = '/etc/selinux/vendor_file_contexts'
+SERVICE_CONTEXTS = '/etc/selinux/vendor_service_contexts'
+MTD_RC_TEXT = b'''# Empty IMTService for Find Device (TB710FU, tb710fu-hyperos #89)
+service vendor.mtdservice-stub /vendor/bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-stub
+    class hal
+    user nobody
+    group nobody
+'''
+MTD_VINTF_TEXT = b'''<manifest version="1.0" type="device">
+    <hal format="aidl">
+        <name>vendor.xiaomi.hardware.aidl.mtdservice</name>
+        <version>1</version>
+        <interface>
+            <name>IMTService</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
+</manifest>
+'''
+MTD_FILE_CONTEXT = (r'/(vendor|system/vendor)/bin/hw/vendor\.xiaomi\.hardware\.aidl\.mtdservice-stub'
+                    '    u:object_r:tb_mtdstub_exec:s0')
+MTD_SERVICE_CONTEXT = f'{MTD_INSTANCE}    u:object_r:tb_mtdstub_service:s0'
+MTD_TYPES = ('tb_mtdstub', 'tb_mtdstub_exec', 'tb_mtdstub_service')
+# Platform types the rules use; {v} is the vendor policy version (34.0 -> 34_0).
+MTD_PLATFORM = ('init', 'servicemanager', 'platform_app', 'system_app', 'system_server')
+# A vendor HAL domain like Lenovo's own (hal_lenovodisplay_default), reduced to what an empty service needs:
+# started by init, registers with servicemanager, called by the apps that use IMTService.
+MTD_CIL = '''; Empty IMTService for Find Device (TB710FU, tb710fu-hyperos #89)
+(type tb_mtdstub)
+(roletype object_r tb_mtdstub)
+(type tb_mtdstub_exec)
+(roletype object_r tb_mtdstub_exec)
+(type tb_mtdstub_service)
+(roletype object_r tb_mtdstub_service)
+(typeattributeset domain (tb_mtdstub))
+(typeattributeset halserverdomain (tb_mtdstub))
+(typeattributeset file_type (tb_mtdstub_exec))
+(typeattributeset exec_type (tb_mtdstub_exec))
+(typeattributeset vendor_file_type (tb_mtdstub_exec))
+(typeattributeset service_manager_type (tb_mtdstub_service))
+(typeattributeset hal_service_type (tb_mtdstub_service))
+(typeattributeset protected_service (tb_mtdstub_service))
+(allow init_{v} tb_mtdstub_exec (file (read getattr map execute open)))
+(allow init_{v} tb_mtdstub (process (transition)))
+(allow tb_mtdstub tb_mtdstub_exec (file (read getattr map execute open entrypoint)))
+(dontaudit init_{v} tb_mtdstub (process (noatsecure)))
+(allow init_{v} tb_mtdstub (process (siginh rlimitinh)))
+(typetransition init_{v} tb_mtdstub_exec process tb_mtdstub)
+(allow tb_mtdstub servicemanager_{v} (binder (call transfer)))
+(allow servicemanager_{v} tb_mtdstub (binder (transfer)))
+(allow tb_mtdstub servicemanager_{v} (fd (use)))
+(allow servicemanager_{v} tb_mtdstub (dir (search)))
+(allow servicemanager_{v} tb_mtdstub (file (read open)))
+(allow servicemanager_{v} tb_mtdstub (process (getattr)))
+(allow tb_mtdstub tb_mtdstub_service (service_manager (add find)))
+(allow platform_app_{v} tb_mtdstub_service (service_manager (find)))
+(allow system_app_{v} tb_mtdstub_service (service_manager (find)))
+(allow system_server_{v} tb_mtdstub_service (service_manager (find)))
+(allow platform_app_{v} tb_mtdstub (binder (call transfer)))
+(allow system_app_{v} tb_mtdstub (binder (call transfer)))
+(allow system_server_{v} tb_mtdstub (binder (call transfer)))
+(allow tb_mtdstub platform_app_{v} (binder (transfer)))
+(allow tb_mtdstub system_app_{v} (binder (transfer)))
+(allow tb_mtdstub system_server_{v} (binder (transfer)))
+'''
 
 
 # ---------------------------------------------------------------- fstab
@@ -230,6 +306,94 @@ def apply_refresh_switch(img):
     return '已应用：' + '、'.join(path for path, _ in additions)
 
 
+def read_regular(img, path):
+    """Content of a regular file in the image, None when it does not exist."""
+    info = debugfs(img, f'stat {path}', missing_ok=path)
+    if info is None:
+        return None
+    inode = re.search(r'(?m)^Inode:\s+\d+\s+Type:\s+(\S+)', info)
+    if not inode:
+        raise SourceError(f'debugfs 无法读取 {path} 的 inode 类型')
+    if inode.group(1) != 'regular':
+        raise SourceError(f'{path} 不是普通文件')
+    with tempfile.TemporaryDirectory() as tmp:
+        local = os.path.join(tmp, 'f')
+        debugfs(img, f'dump {path} {local}')
+        with open(local, 'rb') as f:
+            return f.read()
+
+
+def add_file(img, path, data, mode, uid, gid, label):
+    """Create a new file inside an ext4 image with the given mode, owner and SELinux label."""
+    with tempfile.TemporaryDirectory() as t:
+        new, ea = os.path.join(t, 'new'), os.path.join(t, 'ea')
+        with open(new, 'wb') as f:
+            f.write(data)
+        with open(ea, 'wb') as f:
+            f.write(label.encode() + b'\0')
+        debugfs(img, f'write {new} {path}', f'sif {path} mode 0{0o100000 | mode:o}', f'sif {path} uid {uid}',
+                f'sif {path} gid {gid}', f'ea_set -f {ea} {path} security.selinux', write=True)
+        st = debugfs(img, f'stat {path}')
+        ea2 = os.path.join(t, 'ea2')
+        debugfs(img, f'ea_get -f {ea2} {path} security.selinux')
+        with open(ea2, 'rb') as f:
+            got_label = f.read()
+    got = (int(re.search(r'Mode:\s+0?([0-7]+)', st).group(1), 8), int(re.search(r'User:\s+(\d+)', st).group(1)),
+           int(re.search(r'Group:\s+(\d+)', st).group(1)), got_label.rstrip(b'\0'))
+    if got != (mode, uid, gid, label.encode()) or read_regular(img, path) != data:
+        raise SourceError(f'{path}: 新建文件不对 {got[:3]}')
+
+
+def mtd_stub_binary():
+    """The checked-in stub and its pinned sha256 (tools/mtdstub/mtdstub.sha256)."""
+    with open(MTD_STUB + '.sha256') as f:
+        want = f.read().split()[0]
+    with open(MTD_STUB, 'rb') as f:
+        data = f.read()
+    if hashlib.sha256(data).hexdigest() != want:
+        raise SourceError(f'{MTD_STUB} 的 sha256 和 mtdstub.sha256 不一致')
+    return data, want
+
+
+def apply_mtd_stub(img):
+    """Add an empty IMTService so Find Device stops waiting for Xiaomi's TEE service (#89)."""
+    files = {}
+    for path in ('/build.prop', SEPOLICY, PLAT_PUB, SEPOLICY_VERS, FILE_CONTEXTS, SERVICE_CONTEXTS):
+        files[path] = read_regular(img, path)
+        if files[path] is None:
+            return f'跳过：没有 {path}'
+    props = [line.partition(b'=') for line in files['/build.prop'].splitlines()]
+    if [v.strip() for k, _, v in props if k.strip() == b'ro.product.vendor.device'] != [b'TB710FU']:
+        return '跳过：vendor 机型不匹配或不唯一'
+    if MTD_INSTANCE.encode() in files[SERVICE_CONTEXTS]:
+        return '跳过：vendor 已经有 IMTService 的服务上下文'
+    for path in (MTD_BIN, MTD_RC, MTD_VINTF):
+        if debugfs(img, f'stat {path}', missing_ok=path) is not None:
+            return f'跳过：已有 {path}'
+    names = set(re.findall(rb'\((?:type|typeattribute) (\S+)\)', files[SEPOLICY]))
+    if names & {t.encode() for t in MTD_TYPES}:
+        return '跳过：vendor 策略里已有同名类型'
+    vers = files[SEPOLICY_VERS].strip().decode()
+    if not re.fullmatch(r'\d+\.\d+|\d{6}', vers):
+        return f'跳过：看不懂策略版本 {vers!r}'
+    v = vers.replace('.', '_')
+    declared = set(re.findall(rb'\(typeattribute (\S+)\)', files[PLAT_PUB]))
+    missing = [f'{t}_{v}' for t in MTD_PLATFORM if f'{t}_{v}'.encode() not in declared]
+    if missing:
+        return '跳过：平台策略里没有 ' + '、'.join(missing)
+
+    data, sha = mtd_stub_binary()
+    add_file(img, MTD_BIN, data, 0o755, 0, 2000, 'u:object_r:tb_mtdstub_exec:s0')
+    add_file(img, MTD_RC, MTD_RC_TEXT, 0o644, 0, 0, 'u:object_r:vendor_configs_file:s0')
+    add_file(img, MTD_VINTF, MTD_VINTF_TEXT, 0o644, 0, 0, 'u:object_r:vendor_configs_file:s0')
+    for path, add in ((FILE_CONTEXTS, MTD_FILE_CONTEXT), (SERVICE_CONTEXTS, MTD_SERVICE_CONTEXT),
+                      (SEPOLICY, MTD_CIL.replace('{v}', v))):
+        original = files[path]
+        newline = b'' if original.endswith(b'\n') else b'\n'
+        replace_file(img, path, original + newline + add.encode() + (b'' if add.endswith('\n') else b'\n'))
+    return f'已应用：{MTD_BIN}（sha256 {sha[:16]}…）、rc、VINTF、SELinux（策略版本 {vers}）'
+
+
 def edit_vendor(src, dest):
     """Add EROFS fstab entries and apply matching pen and refresh configurations."""
     strip_footer(src, dest)
@@ -249,13 +413,14 @@ def edit_vendor(src, dest):
         replace_file(dest, FSTAB, new.encode())
     pen_status = apply_pen_init(dest)
     refresh_status = apply_refresh_switch(dest)
+    mtd_status = apply_mtd_stub(dest)
     if not fsck_clean(dest):
         raise SourceError('vendor: 改完后 e2fsck 检查不干净')
     run(resize, '-M', dest)
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
     return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'refresh_switch': refresh_status,
-            'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
+            'mtd_stub': mtd_status, 'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
             'after_sha256': hashlib.sha256(new.encode()).hexdigest()}
 
 
@@ -342,5 +507,7 @@ def report(out, res):
             print(f'vendor 手写笔 HID：{c["pen_hid"]}')
         if 'refresh_switch' in c:
             print(f'vendor 刷新率开关：{c["refresh_switch"]}')
+        if 'mtd_stub' in c:
+            print(f'vendor 查找设备空 IMTService：{c["mtd_stub"]}')
     print(f'\n✅ {out}')
     return True

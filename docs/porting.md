@@ -71,7 +71,7 @@ Ubuntu 的 secilc 3.9 不认识 Android 17 新加的 `(policycap functionfs_secl
 | `vendor.xiaomi.hardware.misys.core` V1、`misys.common` V3 | 有 | 有 | 小米系统服务的文件操作通道（推测：备份、主题等会用） | 先不加，待真机 |
 | `vendor.xiaomi.hardware.micharge` V2 | 有（被 `init.lwky.rc` 的 `micharge-hal_lwky` 启动） | V2 | 电池、充电信息和小米"智能充电" | 先不加，待真机 |
 | `xiaomi.system.hypsys`（`bin/hypsys_vendor`）+ `blackbox` | 有 | 有 | 系统诊断、日志 | 不要（推测非必需） |
-| odm：`mlipay`、`mfidoca`、`vsimapp`、`aidl.tidaservice`、`aidl.mtdservice` | 有 | 有 | 小米支付、FIDO、虚拟 SIM、设备身份；都依赖小米 TEE 里的 TA，联想固件上没有 | **不要**：放进来也用不了（查找设备就是因为 mtdservice 拿不到 fid 才不能用） |
+| odm：`mlipay`、`mfidoca`、`vsimapp`、`aidl.tidaservice`、`aidl.mtdservice` | 有 | 有 | 小米支付、FIDO、虚拟 SIM、设备身份；都依赖小米 TEE 里的 TA，联想固件上没有 | **不要**：放进来也用不了。查找设备只需要有一个 `IMTService`：vendor 步骤加一个空服务（#89，见下面 #6） |
 | odm：`mslgservice` + `assets/rootfs-25.09.04.tgz` + `start-rootfs.sh` 等 | 有 | `mslgusrimg`/`md5.txt` 有 | 推测是小米的 Linux 子系统（容器） | 不要 |
 | `lib_bt_lhdc.so`、`lib_misound_asc.so`、`libEseUtils.so`、`libesesbprovision.so` | 有 | — | 蓝牙 LHDC、小米音效、eSE | 不要（推测非必需） |
 
@@ -106,6 +106,17 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
 - **#6（vendor/odm）✅**：`tb710fu.py vendor`。
   - vendor 修改 `etc/fstab.qcom`：每个逻辑分区加一条 erofs 条目，`avb=` 保留；
   - 刷新率（#97）：yupei 原版 ODM 启用 `ro.vendor.fps.switch.default=true`。构建时核对 TB710FU 的 `build.prop` 和联想显示属性映射，再补入开关并为该键添加 `vendor_display_prop` 的精确布尔映射。已有冲突配置或文件结构不匹配时保留原件，在终端和 `vendor.json` 记录原因。联想 495 + OS4.0.12.0.XPZCNXM 已在交互中验证 90/120 Hz；519 和交互时达到 144 Hz 仍待验证。
+  - 查找设备（#89）：小米的 `com.xiaomi.finddevice` 在类初始化里每秒找一次 `vendor.xiaomi.hardware.aidl.mtdservice.IMTService/default`
+    （找不到再找 HIDL 版），找不到就一直等：碰到它的线程全部卡住（推测是 ANR 的来源），日志里每秒刷 SELinux 拒绝。小米的 `/odm/bin/mtd`
+    依赖小米 TEE 里的 TA，联想固件上没有，搬过来也用不了。vendor 步骤加一个空的 IMTService（`tools/mtdstub/`，只链接 `libbinder_ndk`）：
+    每个调用立即返回空字符串、-1、false、空数组或空结果，不保存任何东西、不编造设备身份。查找设备拿到空 FID 后判定没有 TEE 凭据，
+    改用小米服务器发的软件凭据（它给没有 TEE 的设备准备的路径）。不能抛 service-specific 异常：查找设备只捕获 `RemoteException`，会崩溃。
+    加进去的：`bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-stub`（仓库里编好的二进制，sha256 见 `tools/mtdstub/mtdstub.sha256`，
+    `tools/mtdstub/build.sh` 用 NDK 重新编译应得到同一个文件）、`etc/init/…-stub.rc`（`class hal`，`user nobody`）、VINTF 片段（V1，
+    vendor 进程注册 VINTF 服务必须声明）、`vendor_file_contexts`/`vendor_service_contexts` 各一行、`vendor_sepolicy.cil` 里自己的域
+    `tb_mtdstub`（只有 init 启动、向 servicemanager 注册，以及 platform_app、system_app、system_server 查找和调用）。平台类型按
+    `plat_sepolicy_vers.txt` 的版本取名（联想 495 是 34.0），构建时核对 `plat_pub_versioned.cil` 里有这些类型。
+    离线：联想 495 vendor + 小米 OS4.0.12.0 的系统侧策略用 secilc 联编通过；完整 neverallow 检查和不加时一样（原有 84 处，开机现编时跳过），没有新增。
   - 做法是用 e2fsprogs 原地修改 ext4（先 `e2fsck -E unshare_blocks` 去掉 Android 的块去重，再用 debugfs 替换文件，保留权限、属主和 SELinux 标签，最后收缩）；
   - odm、vendor_dlkm、system_dlkm 原样；四个镜像都去掉了 AVB footer，由构建重签；
   - 用 CN 414 实测：3820 个条目里只有 fstab 不同，`e2fsck -fn` 干净，vendor 从 1.8 GB 变成 2.0 GB（拆开共用块后多出约 250 MB）；
