@@ -7,4 +7,4 @@ for a in "$@"; do
     esac
     winargs+=("$a")
 done
-KIT_RT=$(cd "$(dirname "$0")/../../.." && pwd)      # runtime/windows-x64 (wrappers live in cygwin/usr/local/bin)
+KIT_RT=$(cygpath -u "${TBKIT_RT:?the kit sets TBKIT_RT to runtime\\windows-x64}")   # outside the Cygwin root

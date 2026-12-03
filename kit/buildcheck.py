@@ -19,14 +19,23 @@ def main():
             print(f'✗ {name}：找不到')
             bad += 1
             continue
-        ver = ''
-        if args:
-            try:
-                r = subprocess.run([p, *args], capture_output=True, text=True, timeout=60)
-                ver = ((r.stdout or '') + (r.stderr or '')).strip().splitlines()[0][:70] if (r.stdout or r.stderr) else ''
-            except (OSError, subprocess.SubprocessError, IndexError) as e:
-                ver = f'（运行失败：{e}）'
-                bad += 1
+        try:
+            r = subprocess.run([p, *(args or [])], capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f'✗ {name}：运行失败（{e}）')
+            bad += 1
+            continue
+        text = ((r.stdout or '') + (r.stderr or '')).strip()
+        # tools without a version flag print their usage and exit non-zero: only "cannot start" counts here
+        if r.returncode in (126, 127) or 'No such file' in text or 'not found' in text.lower()[:200]:
+            print(f'✗ {name}：运行失败（{text.splitlines()[0][:80] if text else r.returncode}）')
+            bad += 1
+            continue
+        if args and r.returncode != 0:
+            print(f'✗ {name}：{args[0]} 退出码 {r.returncode}（{text.splitlines()[0][:80] if text else ""}）')
+            bad += 1
+            continue
+        ver = text.splitlines()[0][:70] if args and text else ''
         print(f'✓ {name}  {ver}')
     print('构建工具齐全' if not bad else f'✗ 有 {bad} 项构建工具不可用')
     return 1 if bad else 0

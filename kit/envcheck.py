@@ -78,7 +78,7 @@ def download(it, root, say):
     for attempt in range(3):
         if a:
             say(f'  aria2c 下载 {name}（{it["bytes"] / 2**20:.1f} MiB）')
-            cmd = [a, '-c', '-x', '8', '-s', '8', '--max-tries=0', '--retry-wait=5', '--file-allocation=none',
+            cmd = [a, '-c', '-x', '8', '-s', '8', '--max-tries=0', '--retry-wait=5', '--file-allocation=none', '--async-dns=false',
                    '--auto-file-renaming=false', '--allow-overwrite=true', '--console-log-level=warn',
                    '--summary-interval=0', f'--checksum=sha-256={it["sha256"]}', '-d', CACHE, '-o', name, it['url']]
             r = subprocess.run(cmd)
