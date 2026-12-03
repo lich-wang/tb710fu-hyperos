@@ -47,9 +47,9 @@ def main():
     zpath = os.path.join(a.out, name + '.zip')
     with zipfile.ZipFile(io.BytesIO(tree)) as src, zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:
         for info in src.infolist():
-            data = src.read(info)
-            info.filename = f'{name}/{info.filename}'
-            z.writestr(info, data)
+            out = zipfile.ZipInfo(f'{name}/{info.filename}', date_time=info.date_time)
+            out.external_attr, out.compress_type = info.external_attr, zipfile.ZIP_DEFLATED
+            z.writestr(out, src.read(info))
         z.writestr(f'{name}/COMMIT', commit + '\n')
         z.writestr(f'{name}/kit/VERSION', a.tag.lstrip('v') + '\n')
         z.writestr(f'{name}/kit/deps.lock.json', json.dumps(lock, indent=2) + '\n')
