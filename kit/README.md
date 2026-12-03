@@ -1,7 +1,16 @@
 # Windows / macOS 刷机工具包
 
-给不想自己装环境的用户：从 [Releases](https://github.com/lich-wang/tb710fu-hyperos/releases) 下载
-`TB710FU-flashkit-<版本>.zip`，解压后双击启动脚本，在文字界面里按菜单一步步做：
+给不想自己装环境的用户：从 [Releases](https://github.com/lich-wang/tb710fu-hyperos/releases) 下载，解压后双击启动脚本，
+在文字界面里按菜单一步步做。每个版本有三种包：
+
+| 包 | 大小 | 内容 |
+|---|---|---|
+| `TB710FU-flashkit-<版本>-windows-x64.zip`（推荐） | 约 210 MB | 代码 + 运行时 + Cygwin 工具链 + JRE + apktool + Zadig，都已解压好 |
+| `TB710FU-flashkit-<版本>-macos-arm64.zip`（推荐） | 约 120 MB | 代码 + 运行时 + 工具链 + JRE + apktool + 7-Zip，都已解压好 |
+| `TB710FU-flashkit-<版本>.zip` | 约 2 MB | 只有代码，运行时和依赖在第一次运行 / 环境检查时下载 |
+
+完整包里没有的只有 Google 的 platform-tools（adb）和 build-tools（zipalign、apksigner）：它们的许可不允许转发，
+环境检查时从 Google 下载，连不上自动换腾讯云镜像。小米、联想的系统包也不在包里（小米包由工具自动下载）。
 
 | 平台 | 启动 | 要求 |
 |---|---|---|
@@ -39,7 +48,8 @@ Windows 第一次进 9008 时会提示用 Zadig 把驱动换成 WinUSB（每台�
 |---|---|
 | 运行时：Python 3.12 + edl（bkerler/edl 1cda1a6，依赖按 [`toolchain/requirements-edl.txt`](toolchain/requirements-edl.txt) 的哈希安装）；macOS 另带 aria2c、libusb | 本仓库 Release（CI 用 [`toolchain/runtime-build.py`](toolchain/runtime-build.py) 构建），启动脚本第一次运行时用 curl 下载 |
 | 构建工具：e2fsprogs 1.47.4、erofs-utils 1.9.4、lz4 1.10.0、zstd 1.5.7 | 本仓库 Release：macOS 原生（[`toolchain/macos-build.sh`](toolchain/macos-build.sh)），Windows 为 Cygwin 编译（[`toolchain/cygwin-build.sh`](toolchain/cygwin-build.sh)，连同 Cygwin 运行库、Cygwin Python、openssl、p7zip、aria2，见 [`toolchain/cygwin-package.sh`](toolchain/cygwin-package.sh)）；源码地址和 sha256 见 [`toolchain/sources.txt`](toolchain/sources.txt) |
-| adb（Platform-Tools 37.0.1）、zipalign / apksigner（Build-Tools 36）、JRE（Temurin 21）、apktool 3.0.3、7-Zip（macOS）、Zadig 2.9（Windows） | 各自官方地址，固定版本和 sha256 见 [`deps.json`](deps.json) |
+| JRE（Temurin 21）、apktool 3.0.3、7-Zip（macOS）、Zadig 2.9（Windows） | 各自官方地址，固定版本和 sha256 见 [`deps.json`](deps.json)；完整包里已预先放好 |
+| adb（Platform-Tools 37.0.1）、zipalign / apksigner（Build-Tools 36） | Google 官方地址，备用腾讯云镜像（[`deps.json`](deps.json) 的 `mirrors`）；许可不允许转发，只在环境检查时下载 |
 | 小米 yupei 官方全量包 | 小米官方 OTA 地址（`tools/tb/doctor.py` 的 `XIAOMI`） |
 | 联想组件 | 平板自己的完整备份（`pull`）；恢复联想原厂时用户自己提供联想官方包 |
 

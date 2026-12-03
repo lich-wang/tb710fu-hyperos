@@ -95,4 +95,8 @@ jobs:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "TB710FU 刷机工具包 $TAG" \
-            --notes "Windows / macOS 刷机工具包，用法见 kit/README.md。下载 TB710FU-flashkit-$TAG.zip 解压后运行 flash-windows.cmd 或 flash-mac.command；其余文件由工具在“环境检查”时自动下载，不用手动下载。"
+            --notes "Windows / macOS 刷机工具包，用法见 [kit/README.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/kit/README.md)。
+
+          **推荐下载完整包**：Windows 用 \`TB710FU-flashkit-$TAG-windows-x64.zip\`，Apple 芯片 Mac 用 \`TB710FU-flashkit-$TAG-macos-arm64.zip\`。
+          解压到路径里没有“!”的文件夹，运行 \`flash-windows.cmd\` / \`flash-mac.command\`，先选 e 环境检查（只会再下载 Google 的 platform-tools 和 build-tools）。
+          \`TB710FU-flashkit-$TAG.zip\` 只有代码，其余文件第一次运行和环境检查时下载。其它文件是工具自动下载用的资产，不用手动下载。"
