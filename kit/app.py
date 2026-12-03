@@ -178,6 +178,7 @@ STATE_TEXT = {
     '9008': ('● 9008 模式（屏幕黑着是正常的，不是坏了）', 'cyan'),
     '900e': ('● 900E 崩溃转储模式：拔线，长按电源 15–20 秒关机', 'red'),
     'several': ('● 接了不止一台设备：只接这一台平板', 'red'),
+    'usb-error': ('● 检查不了 USB 设备', 'red'),
 }
 
 
@@ -188,7 +189,7 @@ def state_line(st):
             text += f'（{MODEL}，芯片 {short(st.soc_serial)}）——需要 9008 时工具会让它自动进入'
         else:
             text, color = f'● 安卓，型号 {st.model or "认不出"}：不是 {MODEL}，这个工具包不能用', 'red'
-    elif st.kind == 'several' and st.detail:
+    elif st.kind in ('several', 'usb-error') and st.detail:
         text += f'（{st.detail}）'
     return text, color
 
@@ -248,27 +249,46 @@ def ensure_9008():
         if st is None:
             return False
     FRESH_9008 = True
-    problem = P.edl_driver_problem()
-    while problem:
-        r = SCREEN.message('换 9008 驱动', [(problem, 'yellow', False)], footer='换好后按回车重新检查   Esc：返回')
+    while True:
+        state, text = P.edl_driver_problem()
+        if state == 'ok':
+            break
+        if state == 'wrong':
+            r = SCREEN.message('换 9008 驱动', [(text, 'yellow', False)], footer='换好后按回车重新检查   Esc：返回')
+            if r != Key.ENTER:
+                return False
+            continue
+        r = SCREEN.message('查不了 9008 驱动', [(text, 'yellow', False)],
+                           footer='回车：重新检查   c：已确认是 WinUSB，继续   Esc：返回', keys=(Key.ENTER, 'c', Key.ESC))
+        if r == 'c':
+            break
         if r != Key.ENTER:
             return False
-        problem = P.edl_driver_problem()
-    SCREEN.message('已进入 9008', [('✅ 平板已进入 9008 模式', 'green', True), ('', None, False), (BLACK, None, False)],
-                   footer='按回车开始')
-    return True
+    r = SCREEN.message('已进入 9008', [('✅ 平板已进入 9008 模式', 'green', True), ('', None, False), (BLACK, None, False)],
+                       footer='回车：开始   Esc：返回（平板留在 9008）')
+    return r == Key.ENTER
 
 
 def wait_for_tablet():
-    """Until the tablet is in 9008: from Android via adb reboot edl, or by the keys. Returns the 9008 State or None."""
+    """Until the tablet is in 9008: from Android via adb reboot edl, or by the keys. Returns the 9008 State or None.
+
+    A 9008 device that an automatic entry has already refused (its USB serial is not the chip Android reported)
+    is not accepted afterwards either: it has to be unplugged first."""
     note = {'msg': None}
+    refused = set()                                     # USB serials of 9008 devices refused in this wait
     while True:
         cur = {}
 
         def done():
             st = DEV.probe()
             cur['st'] = st
-            return st if st.kind in ('9008', 'android') and (st.kind == '9008' or st.model) else None
+            if st.kind == '9008':
+                return None if st.usb_sn and st.usb_sn in refused else st
+            if st.kind == 'android' and st.model == MODEL:
+                return st
+            if st.kind == 'none':
+                refused.clear()                         # unplugged: a new connection is judged afresh
+            return None
 
         def lines():
             st = cur.get('st')
@@ -277,6 +297,10 @@ def wait_for_tablet():
                 out.append((f'现在：{state_line(st)[0]}', state_line(st)[1], False))
             if st and st.kind == '900e':
                 out.append(('900E 不是 9008：拔线，长按电源 15–20 秒关机，再按住音量+插线。', 'red', False))
+            if st and st.kind == '9008' and st.usb_sn in refused:
+                out.append(('这台 9008 设备和刚才的安卓不是同一颗芯片，不会用它：拔线后再接这台平板。', 'red', False))
+            if st and st.kind == 'android' and st.model and st.model != MODEL:
+                out.append((f'检测到的安卓型号是 {st.model}，不是 {MODEL}：不会让它进 9008。', 'red', False))
             if note['msg']:
                 out.append((note['msg'], 'red', False))
             return out
@@ -287,10 +311,6 @@ def wait_for_tablet():
         if st.kind == '9008':
             log(f'9008 detected (keys), SN {st.usb_sn}')
             return st
-        if st.model != MODEL:
-            note['msg'] = f'检测到的安卓型号是 {st.model}，不是 {MODEL}：不会让它进 9008。'
-            time.sleep(1.5)
-            continue
         r = SCREEN.message('从安卓进入 9008', [
             (f'检测到安卓：{MODEL}（芯片 {short(st.soc_serial)}）', 'green', True), ('', None, False),
             ('工具会发送 adb reboot edl 让平板重启进 9008（和 ArmadaOS Freedom 安装器一样，不需要 root）。', None, False),
@@ -303,8 +323,7 @@ def wait_for_tablet():
         result = {}
 
         def go():
-            ok, val = DEV.reboot_edl(st, on_tick=lambda s: tick.update(left=s))
-            result['r'] = (ok, val)
+            result['r'] = DEV.reboot_edl(st, on_tick=lambda s: tick.update(left=s))
 
         import threading
         th = threading.Thread(target=go, daemon=True)
@@ -315,10 +334,12 @@ def wait_for_tablet():
             (f'剩余 {tick["left"]} 秒' if tick['left'] is not None else '', 'grey', False)],
             '请稍候', lambda: not th.is_alive())
         th.join()
-        ok, val = result['r']
+        ok, val, bad_sn = result['r']
         if ok:
             log(f'9008 detected (adb), SN {val.usb_sn}')
             return val
+        if bad_sn:
+            refused.add(bad_sn)
         log(f'adb route failed: {val}')
         note['msg'] = f'自动进入 9008 没成功：{val}。请用按键进入。'
 
@@ -435,17 +456,39 @@ def env_check():
 
 def stream(cmd, env, lines=None):
     """Run a build-side command, echo (and log) its output as it comes (and collect it in `lines`). Returns the exit code."""
+    group = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
     try:
         p = subprocess.Popen(cmd, env=env, cwd=KIT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             encoding='utf-8', errors='replace', bufsize=1)
+                             encoding='utf-8', errors='replace', bufsize=1, **group)
     except OSError as e:
         print(f'✗ 启动失败：{e}')
         return 127
-    for line in p.stdout:
-        print(line, end='', flush=True)
-        if lines is not None:
-            lines.append(line)
-    return p.wait()
+    try:
+        for line in p.stdout:
+            print(line, end='', flush=True)
+            if lines is not None:
+                lines.append(line)
+        return p.wait()
+    except BaseException:
+        stop_tree(p)                    # Ctrl-C / error: no build may keep writing work/ behind the menu
+        raise
+
+
+def stop_tree(p):
+    """Terminate a build step and everything it started, and wait for it."""
+    if p.poll() is not None:
+        return
+    print('\n正在停止构建进程 …', flush=True)
+    try:
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True, **P.no_window_flags())
+        else:
+            import signal
+            os.killpg(p.pid, signal.SIGTERM)
+        p.wait(timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        p.kill()
+        p.wait()
 
 
 def xiaomi_choice():
@@ -454,10 +497,24 @@ def xiaomi_choice():
     return name, size, md5_prefix, url
 
 
+def md5_mark(path):
+    return path + '.md5-ok'
+
+
 def xiaomi_zip():
-    name, size, _, _ = xiaomi_choice()
+    """The Xiaomi package in work/, only once xiaomi_download() has checked its md5 (marker with size and mtime)."""
+    name, size, md5_prefix, _ = xiaomi_choice()
     path = os.path.join(WORK, name)
-    return path if os.path.isfile(path) and os.path.getsize(path) == size else None
+    if not (os.path.isfile(path) and os.path.getsize(path) == size):
+        return None
+    try:
+        with open(md5_mark(path), encoding='utf-8') as f:
+            m = json.load(f)
+    except (OSError, ValueError):
+        return None
+    st = os.stat(path)
+    ok = m.get('md5', '').startswith(md5_prefix) and m.get('bytes') == st.st_size and m.get('mtime') == int(st.st_mtime)
+    return path if ok else None
 
 
 def xiaomi_download():
@@ -477,7 +534,7 @@ def xiaomi_download():
         if not a:
             print('✗ 还没有 aria2c：先选 e 环境检查')
             return False
-        cmd = [a, '-c', '-x', '16', '-s', '16', '-k', '4M', '--max-tries=0', '--retry-wait=10',
+        cmd = [a, '-c', '-x', '16', '-s', '16', '-k', '4M', '--max-tries=20', '--retry-wait=10',
                '--file-allocation=none', '--auto-file-renaming=false', '--allow-overwrite=true', '--async-dns=false',
                '--summary-interval=10', '--console-log-level=warn', '-d', WORK, '-o', name, url]
         if subprocess.run(cmd).returncode != 0 or os.path.getsize(dest) != size:
@@ -489,8 +546,12 @@ def xiaomi_download():
         for b in iter(lambda: f.read(1 << 24), b''):
             h.update(b)
     if not h.hexdigest().startswith(md5_prefix):
-        print(f'✗ md5 {h.hexdigest()} 和文件名里的 {md5_prefix} 不一致：删掉 {dest} 重新下载')
+        os.remove(dest)                             # never left where a later build could pick it up
+        print(f'✗ md5 {h.hexdigest()} 和文件名里的 {md5_prefix} 不一致：已删除，再选 x 重新下载')
         return False
+    st = os.stat(dest)
+    with open(md5_mark(dest), 'w', encoding='utf-8') as f:
+        json.dump({'md5': h.hexdigest(), 'bytes': st.st_size, 'mtime': int(st.st_mtime)}, f)
     print(f'✅ {name} 大小、md5 都对')
     return True
 
@@ -531,7 +592,7 @@ def build(first=0):
         print('✗ 还没有完整备份：先选 b（构建要用平板自己的联想组件和启动链组件）')
         return False
     if not xiaomi_zip():
-        print('✗ 还没有小米官方包：先选 x 下载')
+        print('✗ 还没有核对过的小米官方包：先选 x 下载（已下载的会核对 md5）')
         return False
     free = shutil.disk_usage(WORK).free
     if free < BUILD_SPACE:
@@ -628,10 +689,14 @@ def run_action(item):
         SCREEN.message(text, '还没有下载 9008 和 adb 用的依赖：先选 e 环境检查。')
         return
     if argv and argv[0] == 'flash':
-        if not pkg:
+        given = [a.split('=', 1)[1] for a in argv if a.startswith('--package=')] or \
+            [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == '--package']
+        if given:
+            pkg = os.path.abspath(given[-1])        # the one this command names, also for ensure_nofind()
+        elif not pkg:
             SCREEN.message(text, '还没有刷机包：先选 m 构建。')
             return
-        if '--package' not in argv:
+        else:
             argv += ['--package', pkg]
     if write:
         r = SCREEN.message(text, [

@@ -116,30 +116,39 @@ def apply(source, patch, out, progress=print):
             raise ValueError(f'{source} 的 sha256 不对，不是生成补丁时的那份')
         progress(f'还原 {tgt["name"]}（{tgt["bytes"] / 2**30:.1f} GiB）…')
         h, done, tmp = hashlib.sha256(), 0, out + '.tmp'
-        with open(source, 'rb') as sf, open(tmp, 'wb') as of:
-            while True:
-                t = f.read(1)
-                if not t:
-                    break
-                if t == b'C':
-                    dst, s, n = struct.unpack('<QQI', f.read(20))
-                    data_iter = _copy(sf, s, n)
-                elif t == b'D':
-                    dst, n = struct.unpack('<QI', f.read(12))
-                    data_iter = [f.read(n * BS)]
-                else:
-                    raise ValueError(f'{patch} 已损坏')
-                if dst != done // BS:
-                    raise ValueError(f'{patch} 已损坏（块顺序不对）')
-                for chunk in data_iter:
-                    of.write(chunk)
-                    h.update(chunk)
-                    done += len(chunk)
-        if done != tgt['bytes'] or h.hexdigest() != tgt['sha256']:
-            os.remove(tmp)
-            raise ValueError(f'还原出的 {tgt["name"]} 和记录不一致（大小或 sha256），已删除')
+        try:
+            _restore(f, source, tmp, patch, h, tgt)
+        except BaseException:
+            if os.path.exists(tmp):                 # bad record, short read, full disk, Ctrl-C: no multi-GiB leftover
+                os.remove(tmp)
+            raise
         os.replace(tmp, out)
     return head
+
+
+def _restore(f, source, tmp, patch, h, tgt):
+    done = 0
+    with open(source, 'rb') as sf, open(tmp, 'wb') as of:
+        while True:
+            t = f.read(1)
+            if not t:
+                break
+            if t == b'C':
+                dst, s, n = struct.unpack('<QQI', f.read(20))
+                data_iter = _copy(sf, s, n)
+            elif t == b'D':
+                dst, n = struct.unpack('<QI', f.read(12))
+                data_iter = [f.read(n * BS)]
+            else:
+                raise ValueError(f'{patch} 已损坏')
+            if dst != done // BS:
+                raise ValueError(f'{patch} 已损坏（块顺序不对）')
+            for chunk in data_iter:
+                of.write(chunk)
+                h.update(chunk)
+                done += len(chunk)
+    if done != tgt['bytes'] or h.hexdigest() != tgt['sha256']:
+        raise ValueError(f'还原出的 {tgt["name"]} 和记录不一致（大小或 sha256），已删除')
 
 
 def _copy(sf, start, count):

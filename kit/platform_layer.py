@@ -66,8 +66,9 @@ class Platform:
 
     # ---- 9008 driver
     def edl_driver_problem(self):
-        """None when edl can open the connected 9008 device, else how to fix it."""
-        return None
+        """('ok', None) when edl can open the connected 9008 device; ('wrong', how to fix) when the driver is not the
+        one libusb needs; ('unknown', what to check by hand) when the driver could not be queried."""
+        return 'ok', None
 
     def no_window_flags(self):
         return {}
@@ -250,15 +251,21 @@ class WindowsPlatform(Platform):
     def edl_driver_problem(self):
         ps = ("Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'USB\\VID_05C6&PID_9008*' } | "
               "ForEach-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_Service).Data }")
+        manual = (f'没能查询 9008 设备的驱动（PowerShell：{{why}}）。请手动确认：设备管理器里 05C6:9008 那一项的驱动是 WinUSB；'
+                  f'不是的话按下面换：\n\n' + ZADIG_STEPS.split('\n', 1)[1].format(zadig=os.path.join(self.rt, 'zadig', 'zadig-2.9.exe')))
         try:
-            out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps],
-                                 capture_output=True, text=True, timeout=60, **self.no_window_flags()).stdout
-        except (OSError, subprocess.SubprocessError):
-            return None
-        drv = [l.strip() for l in out.splitlines() if l.strip()]
-        if not drv or any(d.lower() == 'winusb' for d in drv):
-            return None
-        return ZADIG_STEPS.format(drv='、'.join(drv), zadig=os.path.join(self.rt, 'zadig', 'zadig-2.9.exe'))
+            r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps],
+                               capture_output=True, text=True, timeout=60, **self.no_window_flags())
+        except (OSError, subprocess.SubprocessError) as e:
+            return 'unknown', manual.format(why=e)
+        drv = [l.strip() for l in r.stdout.splitlines() if l.strip()]
+        if r.returncode != 0:
+            return 'unknown', manual.format(why=f'退出码 {r.returncode}')
+        if not drv:
+            return 'unknown', manual.format(why='没找到 05C6:9008 设备或它没有驱动')
+        if any(d.lower() == 'winusb' for d in drv):
+            return 'ok', None
+        return 'wrong', ZADIG_STEPS.format(drv='、'.join(drv), zadig=os.path.join(self.rt, 'zadig', 'zadig-2.9.exe'))
 
     def no_window_flags(self):
         return {'creationflags': 0x08000000}                       # CREATE_NO_WINDOW

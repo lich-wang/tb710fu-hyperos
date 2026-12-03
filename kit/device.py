@@ -16,7 +16,7 @@ ENTRY_TIMEOUT = 90
 
 
 class State:
-    """kind: none / android / unauthorized / offline / 9008 / 900e / several"""
+    """kind: none / android / unauthorized / offline / 9008 / 900e / several / usb-error"""
 
     def __init__(self, kind, adb_serial=None, model=None, soc_serial=None, usb_sn=None, detail=None):
         self.kind, self.adb_serial, self.model = kind, adb_serial, model
@@ -31,6 +31,7 @@ class Device:
         self.p = plat
         self.adb_bin = plat.adb()
         self._props = {}                                    # adb serial -> (model, soc serial): read once
+        self.usb_error = None
 
     # ---------------------------------------------------------------- adb
     def adb(self, *args, timeout=15):
@@ -73,13 +74,15 @@ class Device:
 
     # ---------------------------------------------------------------- usb
     def usb_modes(self):
-        """[(pid '9008'/'900e', SN from the product string or None)] of the connected Qualcomm devices."""
+        """[(pid '9008'/'900e', SN from the product string or None)] of the connected Qualcomm devices, or None when
+        USB cannot be inspected (the reason is kept in self.usb_error)."""
         try:
             import usb.core, usb.util
             import usb.backend.libusb1 as libusb1
             lib = self.p.libusb()
             be = libusb1.get_backend(find_library=lambda _n: lib)
             if be is None:
+                self.usb_error = f'加载不了 libusb（{lib}）：先做环境检查'
                 return None
             found = []
             for d in usb.core.find(find_all=True, idVendor=0x05c6, backend=be) or ():
@@ -94,14 +97,21 @@ class Device:
                 finally:
                     usb.util.dispose_resources(d)
                 found.append(('%04x' % d.idProduct, sn))
+            self.usb_error = None
             return found
-        except Exception:
+        except Exception as e:
+            self.usb_error = f'检查 USB 设备出错：{e}'
             return None
 
     # ---------------------------------------------------------------- state
     def probe(self):
-        usb = self.usb_modes() or []
+        usb = self.usb_modes()
         devs = self.adb_devices()
+        if usb is None:
+            if devs:                                        # adb still works: show Android, USB is checked again later
+                usb = []
+            else:
+                return State('usb-error', detail=self.usb_error)
         if len(usb) + len(devs) > 1:
             return State('several', detail=f'{len(usb)} 个 9008/900E、{len(devs)} 个 adb 设备')
         if usb:
@@ -118,29 +128,37 @@ class Device:
         return State('none')
 
     def reboot_edl(self, st, on_tick=None):
-        """Android -> 9008 the installer's way. Returns (True, State) or (False, reason)."""
+        """Android -> 9008 the installer's way. Returns (True, State, None), or (False, reason, refused USB serial)."""
         if st.model != MODEL:
-            return False, f'安卓报的型号是 {st.model or "认不出"}，不是 {MODEL}：不让它进 9008'
+            return False, f'安卓报的型号是 {st.model or "认不出"}，不是 {MODEL}：不让它进 9008', None
         rc, out, err = self.adb('-s', st.adb_serial, 'reboot', 'edl', timeout=10)
         if rc != 0:
-            return False, f'adb reboot edl 失败（{rc}）：{(err or out).strip()}'
+            return False, f'adb reboot edl 失败（{rc}）：{(err or out).strip()}', None
         self._props.pop(st.adb_serial, None)
         end = time.monotonic() + ENTRY_TIMEOUT
+        usb_failed_since = None
         while time.monotonic() < end:
-            usb = self.usb_modes() or []
+            usb = self.usb_modes()
+            if usb is None:
+                usb_failed_since = usb_failed_since or time.monotonic()
+                if time.monotonic() - usb_failed_since > 10:
+                    return False, self.usb_error, None
+                time.sleep(0.5)
+                continue
+            usb_failed_since = None
             if len(usb) > 1:
-                return False, '同时接了不止一台 9008 / 900E 设备：只接这一台平板'
+                return False, '同时接了不止一台 9008 / 900E 设备：只接这一台平板', None
             if usb:
                 pid, sn = usb[0]
                 if pid == '900e':
-                    return False, '平板进了 900E（崩溃转储模式），不是 9008'
+                    return False, '平板进了 900E（崩溃转储模式），不是 9008', None
                 if sn and st.soc_serial and sn != st.soc_serial:
-                    return False, f'出现的 9008 设备序列号 {sn} 和刚才的安卓（{st.soc_serial}）不是同一台'
-                return True, State('9008', usb_sn=sn)
+                    return False, f'出现的 9008 设备序列号 {sn} 和刚才的安卓（{st.soc_serial}）不是同一台', sn
+                return True, State('9008', usb_sn=sn), None
             if on_tick:
                 on_tick(int(end - time.monotonic()))
             time.sleep(0.5)
-        return False, f'{ENTRY_TIMEOUT} 秒内没有出现 9008 设备（这个系统可能不允许 adb reboot edl）'
+        return False, f'{ENTRY_TIMEOUT} 秒内没有出现 9008 设备（这个系统可能不允许 adb reboot edl）', None
 
     def stop_adb(self):
         self.adb('kill-server', timeout=10)

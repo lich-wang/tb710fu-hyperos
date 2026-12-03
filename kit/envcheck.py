@@ -47,11 +47,17 @@ def stamp_path(root, it):
 
 
 def installed(root, it):
+    """Installed from this exact archive and everything it unpacked still there."""
     try:
         with open(stamp_path(root, it), encoding='utf-8') as f:
-            return json.load(f).get('sha256') == it.get('sha256')
+            st = json.load(f)
     except (OSError, ValueError):
         return False
+    if st.get('sha256') != it.get('sha256'):
+        return False
+    dest = os.path.join(root, it['target']) if it.get('target') else root
+    paths = st.get('paths')
+    return bool(paths) and all(os.path.lexists(os.path.join(dest, n)) for n in paths)
 
 
 def status(root, items):
@@ -81,7 +87,7 @@ def download(it, root, say):
     for attempt in range(3):
         if a:
             say(f'  aria2c 下载 {name}（{it["bytes"] / 2**20:.1f} MiB）')
-            cmd = [a, '-c', '-x', '8', '-s', '8', '--max-tries=0', '--retry-wait=5', '--file-allocation=none', '--async-dns=false',
+            cmd = [a, '-c', '-x', '8', '-s', '8', '--max-tries=10', '--retry-wait=5', '--file-allocation=none', '--async-dns=false',
                    '--auto-file-renaming=false', '--allow-overwrite=true', '--console-log-level=warn',
                    '--summary-interval=0', f'--checksum=sha-256={it["sha256"]}', '-d', CACHE, '-o', name, it['url']]
             r = subprocess.run(cmd)
@@ -120,7 +126,8 @@ def urlget(url, dest, size, say):
 
 
 def unpack(archive, dest, strip=False):
-    """zip / tar.* into dest (strip: drop the one top-level directory of the archive). A plain file is copied in."""
+    """zip / tar.* into dest (strip: drop the one top-level directory of the archive). A plain file is copied in.
+    Returns the top-level names it put into dest."""
     os.makedirs(dest, exist_ok=True)
     tmp = dest.rstrip('/\\') + '.unpack'
     shutil.rmtree(tmp, ignore_errors=True)
@@ -144,7 +151,8 @@ def unpack(archive, dest, strip=False):
     if strip and not (len(top) == 1 and os.path.isdir(os.path.join(tmp, top[0]))):
         raise RuntimeError(f'{archive} 不是只有一个顶层目录，和清单不符')
     src = os.path.join(tmp, top[0]) if strip else tmp
-    for n in os.listdir(src):
+    names = sorted(os.listdir(src))
+    for n in names:
         d = os.path.join(dest, n)
         if os.path.isdir(d) and not os.path.islink(d):
             shutil.rmtree(d)
@@ -152,18 +160,24 @@ def unpack(archive, dest, strip=False):
             os.remove(d)
         shutil.move(os.path.join(src, n), d)
     shutil.rmtree(tmp, ignore_errors=True)
+    return names
 
 
 def install(root, it, say):
     f = download(it, root, say)
     say(f'  解压 {it["id"]} …')
     dest = os.path.join(root, it['target']) if it.get('target') else root
-    unpack(f, dest, strip=bool(it.get('strip')))
+    try:
+        os.remove(stamp_path(root, it))                 # until the new unpack is complete
+    except OSError:
+        pass
+    names = unpack(f, dest, strip=bool(it.get('strip')))
     if sys.platform == 'darwin':
         subprocess.run(['xattr', '-dr', 'com.apple.quarantine', dest], capture_output=True)
     os.makedirs(os.path.dirname(stamp_path(root, it)), exist_ok=True)
     with open(stamp_path(root, it), 'w', encoding='utf-8') as fh:
-        json.dump({'sha256': it['sha256'], 'url': it['url'], 'time': time.strftime('%Y-%m-%dT%H:%M:%S')}, fh)
+        json.dump({'sha256': it['sha256'], 'url': it['url'], 'paths': names,
+                   'time': time.strftime('%Y-%m-%dT%H:%M:%S')}, fh)
     say(f'  ✓ {it["what"]}')
 
 

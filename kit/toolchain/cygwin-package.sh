@@ -22,5 +22,6 @@ missing=$(for f in "$STAGE"/cygwin/usr/local/bin/*.exe; do cygcheck "$f" 2>/dev/
     | grep -i '\.dll' | grep -iv 'windows\\system32' | sed 's/^ *//' | sort -u \
     | while read -r d; do [ -e "$STAGE/cygwin/bin/$(basename "$(cygpath -u "$d")")" ] || echo "$d"; done)
 [ -z "$missing" ] || { echo "DLLs missing from the runtime root:"; echo "$missing"; exit 1; }
+mkdir -p "$(dirname "$OUT")"
 tar -czf "$OUT" -C "$STAGE" cygwin
 ls -la "$OUT"
