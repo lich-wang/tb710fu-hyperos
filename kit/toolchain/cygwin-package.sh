@@ -17,10 +17,11 @@ mkdir -p "$STAGE/cygwin/usr/local/bin" "$STAGE/cygwin/tmp"
 cp "$BUILT"/bin/*.exe "$STAGE/cygwin/usr/local/bin/"
 cp "$WRAP"/* "$STAGE/cygwin/usr/local/bin/"
 chmod +x "$STAGE/cygwin/usr/local/bin/"*
-# every DLL the built tools load must be in the runtime root
+# every Cygwin DLL (cyg*.dll) the built tools load must be in the runtime root; Windows' own DLLs (system32,
+# api-ms-win-* API sets, wherever cygcheck happens to find them on this machine) are not ours to ship
 missing=$(for f in "$STAGE"/cygwin/usr/local/bin/*.exe; do cygcheck "$f" 2>/dev/null; done \
-    | grep -i '\.dll' | grep -iv 'windows\\system32' | sed 's/^ *//' | sort -u \
-    | while read -r d; do [ -e "$STAGE/cygwin/bin/$(basename "$(cygpath -u "$d")")" ] || echo "$d"; done)
+    | sed 's/^ *//' | tr '\\' '/' | awk -F/ '{print $NF}' | grep -i '^cyg.*\.dll$' | sort -u \
+    | while read -r d; do [ -e "$STAGE/cygwin/bin/$d" ] || echo "$d"; done)
 [ -z "$missing" ] || { echo "DLLs missing from the runtime root:"; echo "$missing"; exit 1; }
 mkdir -p "$(dirname "$OUT")"
 tar -czf "$OUT" -C "$STAGE" cygwin
