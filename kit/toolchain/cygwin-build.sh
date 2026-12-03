@@ -43,9 +43,9 @@ cd "$WORK"
 
 tar xf "$SRC/e2fsprogs-1.47.4.tar.xz"
 cd e2fsprogs-1.47.4
-# lib/ext2fs/getsize.c calls the MSVCRT _get_osfhandle under __CYGWIN__; Cygwin's <io.h> has get_osfhandle
+# lib/ext2fs/getsize.c calls _get_osfhandle under __CYGWIN__ without including <io.h>, which declares it
 ./configure --disable-nls --disable-fuse2fs --disable-defrag --disable-e2initrd-helper \
-    --disable-uuidd CPPFLAGS="-include io.h -D_get_osfhandle=get_osfhandle"
+    --disable-uuidd CPPFLAGS="-include io.h"
 make -j"$JOBS"
 cd "$WORK"
 
