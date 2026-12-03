@@ -1,5 +1,5 @@
 {
-  "comment": "工具包的外部依赖：都不进仓库。环境检查时用 aria2c 按这里的地址下载，核对大小和 sha256 后解压到 runtime/<平台>/<目标>。\"release\" 来源的条目是本仓库 Release 里 CI 构建的资产，地址和 sha256 在发布时写进 deps.lock.json。 \"strip\": 1 = 压缩包里只有一个顶层目录，解压时去掉这一层。 \"mirrors\"：同一文件的备用地址（按同一个 sha256 核对），官方地址连不上时用。",
+  "comment": "工具包的外部依赖：都不进仓库。环境检查时用 aria2c 按这里的地址下载，核对大小和 sha256 后解压到 runtime/<平台>/<目标>。\"release\" 来源的条目是本仓库 Release 里 CI 构建的资产，地址和 sha256 在发布时写进 deps.lock.json。 \"strip\": 1 = 压缩包里只有一个顶层目录，解压时去掉这一层。 \"mirrors\"：同一文件的备用地址（按同一个 sha256 核对），官方地址连不上时用。 \"redistributable\"：能否放进 Release 的完整包（Google SDK 的许可不允许转发，只能在环境检查时下载）。",
   "schema": 1,
   "platforms": {
     "macos-arm64": [
@@ -9,14 +9,16 @@
         "source": "release",
         "asset": "runtime-macos-arm64.tar.gz",
         "target": "",
-        "bootstrap": true
+        "bootstrap": true,
+        "redistributable": true
       },
       {
         "id": "toolchain",
         "what": "e2fsprogs 1.47.4、erofs-utils 1.9.4、lz4 1.10.0、zstd 1.5.7（kit/toolchain/macos-build.sh 从源码编译）",
         "source": "release",
         "asset": "toolchain-macos-arm64.tar.gz",
-        "target": "toolchain"
+        "target": "toolchain",
+        "redistributable": true
       },
       {
         "id": "platform-tools",
@@ -29,7 +31,8 @@
         "strip": 1,
         "mirrors": [
           "https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r37.0.1-darwin.zip"
-        ]
+        ],
+        "redistributable": false
       },
       {
         "id": "build-tools",
@@ -42,7 +45,8 @@
         "strip": 1,
         "mirrors": [
           "https://mirrors.cloud.tencent.com/AndroidSDK/build-tools_r36_macosx.zip"
-        ]
+        ],
+        "redistributable": false
       },
       {
         "id": "jre",
@@ -52,7 +56,8 @@
         "sha256": "848feb1906c7de79de4f8391636042193fbd46eff86e26299506c4656f62c260",
         "target": "jre",
         "license": "GPL-2.0 with Classpath Exception",
-        "strip": 1
+        "strip": 1,
+        "redistributable": true
       },
       {
         "id": "apktool",
@@ -61,7 +66,8 @@
         "bytes": 15478013,
         "sha256": "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423",
         "target": "apktool",
-        "license": "Apache-2.0"
+        "license": "Apache-2.0",
+        "redistributable": true
       },
       {
         "id": "7zip",
@@ -70,7 +76,8 @@
         "bytes": 1850044,
         "sha256": "8a2ea734b52b2cb7d568f5f13e0a137bea3004b221bdbee53197728a9051c849",
         "target": "7zip",
-        "license": "LGPL-2.1 / BSD-3-Clause / unRAR restriction"
+        "license": "LGPL-2.1 / BSD-3-Clause / unRAR restriction",
+        "redistributable": true
       }
     ],
     "windows-x64": [
@@ -80,14 +87,16 @@
         "source": "release",
         "asset": "runtime-windows-x64.zip",
         "target": "",
-        "bootstrap": true
+        "bootstrap": true,
+        "redistributable": true
       },
       {
         "id": "toolchain",
         "what": "Cygwin 运行库 + Cygwin Python 3.12 + e2fsprogs 1.47.4、erofs-utils 1.9.4、lz4 1.10.0、zstd 1.5.7、p7zip、aria2（kit/toolchain/cygwin-build.sh）",
         "source": "release",
         "asset": "toolchain-windows-x64.tar.gz",
-        "target": ""
+        "target": "",
+        "redistributable": true
       },
       {
         "id": "platform-tools",
@@ -100,7 +109,8 @@
         "strip": 1,
         "mirrors": [
           "https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r37.0.1-win.zip"
-        ]
+        ],
+        "redistributable": false
       },
       {
         "id": "build-tools",
@@ -113,7 +123,8 @@
         "strip": 1,
         "mirrors": [
           "https://mirrors.cloud.tencent.com/AndroidSDK/build-tools_r36_windows.zip"
-        ]
+        ],
+        "redistributable": false
       },
       {
         "id": "jre",
@@ -123,7 +134,8 @@
         "sha256": "e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1",
         "target": "jre",
         "license": "GPL-2.0 with Classpath Exception",
-        "strip": 1
+        "strip": 1,
+        "redistributable": true
       },
       {
         "id": "apktool",
@@ -132,7 +144,8 @@
         "bytes": 15478013,
         "sha256": "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423",
         "target": "apktool",
-        "license": "Apache-2.0"
+        "license": "Apache-2.0",
+        "redistributable": true
       },
       {
         "id": "zadig",
@@ -141,7 +154,8 @@
         "bytes": 5334088,
         "sha256": "4ecaa95df3da3621486a043aef8b3050b8bafe7c901402871e816229ef82039b",
         "target": "zadig",
-        "license": "GPL-3.0"
+        "license": "GPL-3.0",
+        "redistributable": true
       }
     ]
   }
