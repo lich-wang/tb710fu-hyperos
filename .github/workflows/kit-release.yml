@@ -1,0 +1,98 @@
+name: kit-release
+
+# Builds the Windows / macOS flash kit (see kit/README.md) and publishes it as a GitHub Release.
+# Push a semantic version tag v<major>.<minor>.<patch> (v0.0.1, ...) to release; a manual run without "publish"
+# only builds (the assets stay as workflow artifacts).
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+    paths: ['kit/**', '.github/workflows/kit-release.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (v0.0.1, …)'
+        required: true
+      publish:
+        description: 'Create the release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools
+        run: brew install autoconf automake libtool pkgconf
+      - name: Sources
+        run: kit/toolchain/fetch-sources.sh "$RUNNER_TEMP/src"
+      - name: Toolchain (e2fsprogs, erofs-utils, lz4, zstd, aria2c, libusb)
+        run: kit/toolchain/macos-build.sh "$RUNNER_TEMP/src" "$RUNNER_TEMP/mac/toolchain" "$RUNNER_TEMP/mac/runtime"
+      - name: Assets
+        run: |
+          mkdir -p assets
+          tar -czf assets/toolchain-macos-arm64.tar.gz -C "$RUNNER_TEMP/mac/toolchain" bin
+          python3 kit/toolchain/runtime-build.py macos-arm64 assets/runtime-macos-arm64.tar.gz --extra "$RUNNER_TEMP/mac/runtime"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assets-macos
+          path: assets/
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cygwin (build root and runtime root)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://cygwin.com/setup-x86_64.exe -OutFile setup.exe
+          $build = (Get-Content kit/toolchain/cygwin-build-packages.txt | Where-Object { $_ -and -not $_.StartsWith('#') }) -join ','
+          $rt = (Get-Content kit/toolchain/cygwin-packages.txt | Where-Object { $_ -and -not $_.StartsWith('#') }) -join ','
+          Start-Process -Wait -NoNewWindow .\setup.exe -ArgumentList "-q -n -N -d -R C:\cygbuild -l C:\cygpkgs -s https://mirrors.kernel.org/sourceware/cygwin/ -P $build,python312"
+          Start-Process -Wait -NoNewWindow .\setup.exe -ArgumentList "-q -n -N -d -R C:\cygrt -l C:\cygpkgs -s https://mirrors.kernel.org/sourceware/cygwin/ -P $rt"
+      - name: Sources and toolchain
+        shell: cmd
+        run: |
+          C:\cygbuild\bin\bash.exe -lc "cd \"$(cygpath -u '%GITHUB_WORKSPACE%')\" && kit/toolchain/fetch-sources.sh /tmp/src && kit/toolchain/cygwin-build.sh /tmp/src /tmp/out && kit/toolchain/cygwin-package.sh /cygdrive/c/cygrt /tmp/out kit/toolchain/wrappers/cygwin \"$(cygpath -u '%GITHUB_WORKSPACE%')/assets/toolchain-windows-x64.tar.gz\""
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Runtime
+        shell: pwsh
+        run: python kit/toolchain/runtime-build.py windows-x64 assets/runtime-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assets-windows
+          path: assets/
+
+  release:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Assemble
+        env:
+          TAG: ${{ github.event.inputs.tag || (github.event_name == 'pull_request' && 'v0.0.0-pr') || github.ref_name }}
+        run: python3 kit/toolchain/assemble.py "$TAG" assets dist --repo "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit
+          path: dist/
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "TB710FU 刷机工具包 $TAG" \
+            --notes "Windows / macOS 刷机工具包，用法见 kit/README.md。下载 TB710FU-flashkit-$TAG.zip 解压后运行 flash-windows.cmd 或 flash-mac.command；其余文件由工具在“环境检查”时自动下载，不用手动下载。"

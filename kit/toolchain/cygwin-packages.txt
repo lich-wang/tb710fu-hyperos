@@ -1,0 +1,9 @@
+# Cygwin packages of the Windows toolchain asset (runtime root; the Base category comes with every install)
+python312
+openssl
+p7zip
+aria2
+libuuid1
+zlib0
+liblzma5
+cygutils

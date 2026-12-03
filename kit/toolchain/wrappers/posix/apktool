@@ -1,0 +1,3 @@
+#!/bin/sh
+# apktool for the kit (macOS): the pinned jar in runtime/<platform>/apktool, run by the kit's JRE.
+exec "${JAVA_HOME:?}/bin/java" -Xmx2g -jar "${TBKIT_RT:?}/apktool/apktool_3.0.3.jar" "$@"

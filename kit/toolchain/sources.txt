@@ -1,0 +1,8 @@
+# 工具链源码包：文件名  sha256  地址（macos-build.sh / cygwin-build.sh 按这里核对；fetch-sources.sh 下载）
+lz4-1.10.0.tar.gz         537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b  https://github.com/lz4/lz4/releases/download/v1.10.0/lz4-1.10.0.tar.gz
+zstd-1.5.7.tar.gz         eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3  https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+xz-5.8.1.tar.gz           507825b599356c10dca1cd720c9d0d0c9d5400b9de300af00e4d1ea150795543  https://github.com/tukaani-project/xz/releases/download/v5.8.1/xz-5.8.1.tar.gz
+erofs-utils-1.9.4.tar.gz  7d135aa2550326a5acf20f53c518aea5a8900015ce50700044e40f818c31dd80  https://github.com/erofs/erofs-utils/archive/refs/tags/v1.9.4.tar.gz
+e2fsprogs-1.47.4.tar.xz   fd5bf388cbdbe006a3d3b318d983b2948382440acc85a87f1e7d108653e8db0b  https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.4/e2fsprogs-1.47.4.tar.xz
+aria2-1.37.0.tar.xz       60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b  https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz
+libusb-1.0.30.tar.bz2     fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf  https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2
