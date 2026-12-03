@@ -118,24 +118,28 @@ def download(it, root, say):
         if os.path.getsize(dest) >= it['bytes'] or not os.path.exists(dest + '.aria2'):
             os.remove(dest)                 # an older version under the same name, or not resumable: start over
     a = aria2(root)
-    for attempt in range(3):
+    urls = [it['url'], *it.get('mirrors', [])]         # one file, several sources, all held to the same sha256
+    tries = 5
+    for attempt in range(tries):
         if a:
             say(f'  aria2c 下载 {name}（{it["bytes"] / 2**20:.1f} MiB）')
             cmd = [a, *aria2_flags(a), '-c', '-x', '8', '-s', '8', '--max-tries=10', '--retry-wait=5', '--file-allocation=none',
                    '--auto-file-renaming=false', '--allow-overwrite=true', '--console-log-level=warn',
-                   '--summary-interval=0', f'--checksum=sha-256={it["sha256"]}', '-d', CACHE, '-o', name, it['url']]
+                   '--summary-interval=0', f'--checksum=sha-256={it["sha256"]}', '-d', CACHE, '-o', name, *urls]
             r = subprocess.run(cmd)
             ok = r.returncode == 0
         else:
             say(f'  下载 {name}（{it["bytes"] / 2**20:.1f} MiB，还没有 aria2c，用 Python 下载）')
-            ok = urlget(it['url'], dest, it['bytes'], say)
+            ok = any(urlget(u, dest, it['bytes'], say) for u in urls)
         if ok and os.path.isfile(dest) and os.path.getsize(dest) == it['bytes'] and sha256(dest) == it['sha256']:
             return dest
-        say(f'  {name} 不完整或校验不对，重试（{attempt + 1}/3）')
         if os.path.isfile(dest) and os.path.getsize(dest) >= it['bytes']:
             os.remove(dest)
-        time.sleep(3)
-    raise RuntimeError(f'{name} 下载失败：大小或 sha256 和清单不一致（{it["url"]}）')
+        if attempt + 1 < tries:
+            wait = 3 * 2 ** attempt                     # 3, 6, 12, 24 s: rides out short network trouble
+            say(f'  {name} 没下载好，{wait} 秒后重试（{attempt + 1}/{tries}）')
+            time.sleep(wait)
+    raise RuntimeError(f'{name} 下载失败（试过 {", ".join(urls)}），检查网络后再选 e')
 
 
 def urlget(url, dest, size, say):

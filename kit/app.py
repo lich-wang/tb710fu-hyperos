@@ -31,6 +31,10 @@ def setup():
     why = P.check_arch()
     if why:
         raise SystemExit(why)
+    if '!' in KIT:
+        # Java reads "!" in a jar's path as the jar-entry separator: apktool (camera patch) cannot load itself
+        raise SystemExit(f'工具包所在的路径里有“!”（{KIT}）：Java 处理不了这种路径，构建会出错。'
+                         '把整个文件夹移到不含“!”的路径（例如 D:\\TB710FU 或 ~/TB710FU）再运行。')
     for v in ('PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP'):
         os.environ.pop(v, None)
     os.environ['PYTHONUTF8'] = '1'

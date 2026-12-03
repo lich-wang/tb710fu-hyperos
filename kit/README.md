@@ -5,8 +5,8 @@
 
 | 平台 | 启动 | 要求 |
 |---|---|---|
-| Windows | `flash-windows.cmd` | Windows 10 / 11，64 位 x86；放在 NTFS 盘，空出约 130 GB |
-| macOS | `flash-mac.command`（第一次如果被拦：右键 → 打开） | Apple 芯片；空出约 130 GB |
+| Windows | `flash-windows.cmd` | Windows 10 / 11，64 位 x86；放在 NTFS 盘，空出约 130 GB；路径里不能有 `!` |
+| macOS | `flash-mac.command`（第一次如果被拦：右键 → 打开） | Apple 芯片；空出约 130 GB；路径里不能有 `!` |
 
 两个平台是同一个界面、同一套流程：
 

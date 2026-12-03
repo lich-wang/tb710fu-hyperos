@@ -1,5 +1,5 @@
 {
-  "comment": "工具包的外部依赖：都不进仓库。环境检查时用 aria2c 按这里的地址下载，核对大小和 sha256 后解压到 runtime/<平台>/<目标>。\"release\" 来源的条目是本仓库 Release 里 CI 构建的资产，地址和 sha256 在发布时写进 deps.lock.json。 \"strip\": 1 = 压缩包里只有一个顶层目录，解压时去掉这一层。",
+  "comment": "工具包的外部依赖：都不进仓库。环境检查时用 aria2c 按这里的地址下载，核对大小和 sha256 后解压到 runtime/<平台>/<目标>。\"release\" 来源的条目是本仓库 Release 里 CI 构建的资产，地址和 sha256 在发布时写进 deps.lock.json。 \"strip\": 1 = 压缩包里只有一个顶层目录，解压时去掉这一层。 \"mirrors\"：同一文件的备用地址（按同一个 sha256 核对），官方地址连不上时用。",
   "schema": 1,
   "platforms": {
     "macos-arm64": [
@@ -26,7 +26,10 @@
         "sha256": "ee39ad5967e95c2a07f04dbcbde96b1a0c916ba376096db5d2f498b7727a5d1d",
         "target": "platform-tools",
         "license": "Android SDK License",
-        "strip": 1
+        "strip": 1,
+        "mirrors": [
+          "https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r37.0.1-darwin.zip"
+        ]
       },
       {
         "id": "build-tools",
@@ -36,7 +39,10 @@
         "sha256": "04e7f3a72044de4926fa038fa0e251a37bba1e1c3fb8beab6f8401bfd9eb4bf3",
         "target": "build-tools",
         "license": "Android SDK License",
-        "strip": 1
+        "strip": 1,
+        "mirrors": [
+          "https://mirrors.cloud.tencent.com/AndroidSDK/build-tools_r36_macosx.zip"
+        ]
       },
       {
         "id": "jre",
@@ -91,7 +97,10 @@
         "sha256": "45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99",
         "target": "platform-tools",
         "license": "Android SDK License",
-        "strip": 1
+        "strip": 1,
+        "mirrors": [
+          "https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r37.0.1-win.zip"
+        ]
       },
       {
         "id": "build-tools",
@@ -101,7 +110,10 @@
         "sha256": "aa1095cb14d83e483818a748a2c06faaeb8e601561b06a356a119a1b2ca280d3",
         "target": "build-tools",
         "license": "Android SDK License",
-        "strip": 1
+        "strip": 1,
+        "mirrors": [
+          "https://mirrors.cloud.tencent.com/AndroidSDK/build-tools_r36_windows.zip"
+        ]
       },
       {
         "id": "jre",
