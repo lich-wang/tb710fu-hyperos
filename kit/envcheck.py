@@ -72,8 +72,11 @@ def download(it, root, say):
     os.makedirs(CACHE, exist_ok=True)
     name = it.get('asset') or it['url'].rsplit('/', 1)[-1].replace('%2B', '+')
     dest = os.path.join(CACHE, name)
-    if os.path.isfile(dest) and os.path.getsize(dest) == it['bytes'] and sha256(dest) == it['sha256']:
-        return dest
+    if os.path.isfile(dest):
+        if os.path.getsize(dest) == it['bytes'] and sha256(dest) == it['sha256']:
+            return dest
+        if os.path.getsize(dest) >= it['bytes'] or not os.path.exists(dest + '.aria2'):
+            os.remove(dest)                 # an older version under the same name, or not resumable: start over
     a = aria2(root)
     for attempt in range(3):
         if a:
@@ -89,6 +92,8 @@ def download(it, root, say):
         if ok and os.path.isfile(dest) and os.path.getsize(dest) == it['bytes'] and sha256(dest) == it['sha256']:
             return dest
         say(f'  {name} 不完整或校验不对，重试（{attempt + 1}/3）')
+        if os.path.isfile(dest) and os.path.getsize(dest) >= it['bytes']:
+            os.remove(dest)
         time.sleep(3)
     raise RuntimeError(f'{name} 下载失败：大小或 sha256 和清单不一致（{it["url"]}）')
 
