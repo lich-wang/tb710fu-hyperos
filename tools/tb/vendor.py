@@ -13,7 +13,7 @@ unshared (`e2fsck -E unshare_blocks`, Android builds use the shared_blocks featu
 the file is replaced keeping mode, owner and SELinux label, and the image is shrunk back to its minimum.
 Every other file keeps its content and metadata.
 """
-import glob, hashlib, json, os, re, shutil, subprocess, tempfile, time
+import glob, hashlib, json, os, re, shutil, struct, subprocess, tempfile, time
 
 from . import avb, layout, lenovo
 from .backup import file_sha256
@@ -230,6 +230,81 @@ def apply_refresh_switch(img):
     return '已应用：' + '、'.join(path for path, _ in additions)
 
 
+def _crc32c_table():
+    t = []
+    for i in range(256):
+        c = i
+        for _ in range(8):
+            c = (c >> 1) ^ 0x82F63B78 if c & 1 else c >> 1
+        t.append(c)
+    return t
+
+
+_CRC32C = _crc32c_table()
+
+
+def crc32c(data, crc=0xFFFFFFFF):
+    """Raw CRC32C (Castagnoli) without the final inversion, as ext4's metadata checksums use it."""
+    for b in data:
+        crc = _CRC32C[(crc ^ b) & 0xFF] ^ (crc >> 8)
+    return crc
+
+
+def normalize_ext4(img):
+    """Make an edited ext4 image the same on every platform (#106). In the primary and every backup copy:
+      - s_kbytes_written ("Lifetime writes") = 0: e2fsprogs adds its own I/O count on close, which differs between
+        macOS and Cygwin;
+      - the group descriptor table is zeroed after the last group: resize2fs -M leaves the descriptors of the groups
+        it removed there, and their contents depend on block placement while the image was larger.
+    Nothing reads either. Returns the number of superblock / descriptor copies changed."""
+    with open(img, 'r+b') as f:
+        f.seek(1024)
+        sb = f.read(1024)
+        if struct.unpack_from('<H', sb, 0x38)[0] != 0xEF53:
+            raise SourceError(f'{img} 不是 ext4')
+        first, log_bs = struct.unpack_from('<II', sb, 0x14)
+        bpg = struct.unpack_from('<I', sb, 0x20)[0]
+        bs = 1024 << log_bs
+        compat, incompat, ro_compat = struct.unpack_from('<III', sb, 0x5C)
+        is64 = bool(incompat & 0x80)
+        blocks = struct.unpack_from('<I', sb, 0x04)[0] | (struct.unpack_from('<I', sb, 0x150)[0] << 32 if is64 else 0)
+        desc = struct.unpack_from('<H', sb, 0xFE)[0] if is64 else 32
+        groups = (blocks - first + bpg - 1) // bpg
+        if compat & 0x200:                                  # sparse_super2: the two backups named in the superblock
+            backups = [g for g in struct.unpack_from('<II', sb, 0x24C) if g]
+        elif ro_compat & 0x1:                               # sparse_super: groups 1 and powers of 3, 5, 7
+            backups = sorted({1} | {p ** k for p in (3, 5, 7) for k in range(1, 40) if p ** k < groups})
+        else:
+            backups = list(range(1, groups))
+        used = groups * desc                                # bytes of live descriptors
+        gdt_end = -(-used // bs) * bs                       # to the end of the last descriptor block
+        changed = 0
+        for g in [0] + [g for g in backups if g < groups]:
+            base = (first + g * bpg) * bs
+            off = 1024 if g == 0 else base
+            f.seek(off)
+            b = bytearray(f.read(1024))
+            if struct.unpack_from('<H', b, 0x38)[0] != 0xEF53 or (g and struct.unpack_from('<H', b, 0x5A)[0] != g):
+                raise SourceError(f'{img}：第 {g} 组的超级块位置不对')
+            if struct.unpack_from('<Q', b, 0x178)[0]:
+                struct.pack_into('<Q', b, 0x178, 0)
+                if ro_compat & 0x400:                       # metadata_csum: superblock checksum over the first 0x3FC
+                    struct.pack_into('<I', b, 0x3FC, crc32c(bytes(b[:0x3FC])))
+                f.seek(off)
+                f.write(b)
+                changed += 1
+            if incompat & 0x10:                             # meta_bg: descriptors are spread out, leave them
+                continue
+            gdt = (base // bs + 1) * bs if bs > 1024 or g else 2048   # descriptors start in the block after the superblock
+            f.seek(gdt + used)
+            tail = f.read(gdt_end - used)
+            if tail.strip(b'\0'):
+                f.seek(gdt + used)
+                f.write(bytes(len(tail)))
+                changed += 1
+    return changed
+
+
 def edit_vendor(src, dest):
     """Add EROFS fstab entries and apply matching pen and refresh configurations."""
     strip_footer(src, dest)
@@ -252,6 +327,7 @@ def edit_vendor(src, dest):
     if not fsck_clean(dest):
         raise SourceError('vendor: 改完后 e2fsck 检查不干净')
     run(resize, '-M', dest)
+    normalize_ext4(dest)                            # last write: the image is the same on every platform (#106)
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
     return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'refresh_switch': refresh_status,
