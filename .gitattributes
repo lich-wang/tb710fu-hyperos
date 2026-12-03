@@ -1,0 +1,5 @@
+# kit: shell scripts run in bash (also Cygwin on the Windows runner) and must keep LF; cmd scripts want CRLF
+*.sh                         text eol=lf
+*.command                    text eol=lf
+kit/toolchain/wrappers/**    text eol=lf
+*.cmd                        text eol=crlf

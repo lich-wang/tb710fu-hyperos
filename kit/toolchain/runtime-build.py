@@ -1,4 +1,4 @@
-"""Build the kit's runtime asset on the platform it is for (CI: macos-14 / windows-latest).
+"""Build the kit's runtime asset on the platform it is for (CI: macos-15 / windows-latest).
 
   python/   python-build-standalone CPython 3.12.15 (20261020), with edlclient from bkerler/edl at the commit
             this project verified (tools/tb/sources.py EDL_COMMIT) and its dependencies (requirements-edl.txt,
