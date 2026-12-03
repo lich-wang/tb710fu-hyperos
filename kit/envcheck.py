@@ -182,7 +182,8 @@ def unpack(archive, dest, strip=False):
                     os.chmod(path, os.stat(path).st_mode | 0o755)
     elif '.tar' in os.path.basename(archive):
         with tarfile.open(archive) as t:
-            t.extractall(tmp, filter='data')
+            # 'data' filter where this Python has it (3.12+, recent 3.8-3.11): no absolute or escaping members
+            t.extractall(tmp, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
     else:
         shutil.copy2(archive, os.path.join(tmp, os.path.basename(archive)))
     top = os.listdir(tmp)
