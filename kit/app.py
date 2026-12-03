@@ -425,8 +425,8 @@ def env_check():
     return rc == 0
 
 
-def stream(cmd, env):
-    """Run a build-side command, echo (and log) its output as it comes. Returns the exit code."""
+def stream(cmd, env, lines=None):
+    """Run a build-side command, echo (and log) its output as it comes (and collect it in `lines`). Returns the exit code."""
     try:
         p = subprocess.Popen(cmd, env=env, cwd=KIT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              encoding='utf-8', errors='replace', bufsize=1)
@@ -435,6 +435,8 @@ def stream(cmd, env):
         return 127
     for line in p.stdout:
         print(line, end='', flush=True)
+        if lines is not None:
+            lines.append(line)
     return p.wait()
 
 
@@ -502,11 +504,23 @@ def build_steps():
             ('打包（package）', ['package'])]
 
 
+def lenovo_parts():
+    """Lenovo stock components already pulled into work/lenovo (kept for later upgrades), or []."""
+    return sorted(glob.glob(os.path.join(WORK, 'lenovo', '*', 'lenovo.json')) or
+                  [d for d in glob.glob(os.path.join(WORK, 'lenovo', '*')) if os.path.isdir(d)])
+
+
 def build(first=0):
-    """The whole build after a backup: pull -> import -> vendor -> framework x2 -> bootchain x2 -> package."""
+    """The whole build: pull -> import -> vendor -> framework x2 -> bootchain x2 -> package.
+
+    pull only when work/lenovo has nothing yet: it can take the stock components from the tablet's backup only while
+    the tablet still runs Lenovo's system; later builds (upgrades) reuse what the first one took."""
     import shutil
+    if not os.path.isfile(os.path.join(WORK, 'device', 'latest.json')):
+        print('✗ 还没有设备档案：先选 1 检查平板（启动链要按这台平板的回滚索引和公钥签）')
+        return False
     if not glob.glob(os.path.join(WORK, 'backup', '*', 'backup.json')):
-        print('✗ 还没有完整备份：先选 b（构建要用平板自己的联想组件）')
+        print('✗ 还没有完整备份：先选 b（构建要用平板自己的联想组件和启动链组件）')
         return False
     if not xiaomi_zip():
         print('✗ 还没有小米官方包：先选 x 下载')
@@ -516,12 +530,22 @@ def build(first=0):
         print(f'✗ 磁盘只剩 {free / 2**30:.0f} GiB：构建大约要 {BUILD_SPACE >> 30} GiB')
         return False
     steps = build_steps()
+    if first == 0 and lenovo_parts():
+        print(f'已有联想原厂组件（{os.path.relpath(lenovo_parts()[-1], KIT)}），跳过取件（pull）')
+        first = 1
     for i, (text, argv) in enumerate(steps[first:], first + 1):
         print(f'\n{"=" * 72}\n[{i}/{len(steps)}] {text}\n{"=" * 72}', flush=True)
         log(f'build step {i}: {argv}')
         t0 = time.monotonic()
         cmd, env = P.build_command(argv, WORK)
-        rc = stream(cmd, env)
+        out = []
+        rc = stream(cmd, env, out)
+        if argv == ['pull'] and rc == 0 and any('没找到指纹' in l for l in out):
+            print('\n✗ 平板上的系统已经不是联想原厂，备份里取不到原厂组件。用联想官方 9008 包取件：'
+                  '把联想国行官方包放进 work/，在菜单 a 里输入  pull --package work/<包名>  （会问解压密码），再选 m')
+            shutil.rmtree(os.path.join(WORK, 'lenovo'), ignore_errors=True)
+            save_progress(0)
+            return False
         if rc != 0:
             print(f'\n✗ 第 {i} 步失败（退出码 {rc}）。处理后选 m 会从第 {i} 步接着做；日志在 work/device/')
             save_progress(i - 1)

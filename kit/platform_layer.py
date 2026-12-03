@@ -113,7 +113,8 @@ class MacPlatform(Platform):
         paths = [os.path.join(self.rt, 'toolchain', 'bin'), os.path.join(self.rt, 'bin'),
                  os.path.join(self.rt, 'build-tools'), os.path.join(self.rt, 'platform-tools'),
                  os.path.join(self.rt, '7zip'), os.path.join(WRAPPERS, 'posix'), os.path.join(self.java_home(), 'bin')]
-        env['PATH'] = os.pathsep.join(paths + [env.get('PATH', '/usr/bin:/bin')])
+        # only the kit's tools and the system's: never Homebrew / MacPorts, so every Mac builds with the same tools
+        env['PATH'] = os.pathsep.join(paths + ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])
         env['JAVA_HOME'] = self.java_home()
         env['TBKIT_RT'] = self.rt
 
