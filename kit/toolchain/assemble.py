@@ -45,21 +45,32 @@ def main():
     tree = subprocess.run(['git', '-C', ROOT, 'archive', '--format=zip', 'HEAD'], capture_output=True, check=True).stdout
     name = f'TB710FU-flashkit-{a.tag}'
     zpath = os.path.join(a.out, name + '.zip')
+    def entry(path, mode, date_time=(2026, 1, 1, 0, 0, 0)):
+        # git archive records Unix permissions only for executables; every entry gets explicit ones here, or
+        # unzip on macOS / Linux would create directories and files with mode 0 (#108)
+        zi = zipfile.ZipInfo(path, date_time=date_time)
+        zi.create_system, zi.external_attr = 3, (mode << 16) | (0x10 if mode & 0o040000 else 0)
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        return zi
+
     with zipfile.ZipFile(io.BytesIO(tree)) as src, zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:
         for info in src.infolist():
-            out = zipfile.ZipInfo(f'{name}/{info.filename}', date_time=info.date_time)
-            out.external_attr, out.compress_type = info.external_attr, zipfile.ZIP_DEFLATED
-            z.writestr(out, src.read(info))
-        z.writestr(f'{name}/COMMIT', commit + '\n')
-        z.writestr(f'{name}/kit/VERSION', a.tag.lstrip('v') + '\n')
-        z.writestr(f'{name}/kit/deps.lock.json', json.dumps(lock, indent=2) + '\n')
-        z.writestr(f'{name}/kit/bootstrap.txt', '\n'.join(boot) + '\n')
+            if info.is_dir():
+                mode = 0o040755
+            else:
+                mode = 0o100755 if (info.external_attr >> 16) & 0o111 else 0o100644
+            z.writestr(entry(f'{name}/{info.filename}', mode, info.date_time), src.read(info))
+        z.writestr(entry(f'{name}/COMMIT', 0o100644), commit + '\n')
+        z.writestr(entry(f'{name}/kit/VERSION', 0o100644), a.tag.lstrip('v') + '\n')
+        z.writestr(entry(f'{name}/kit/deps.lock.json', 0o100644), json.dumps(lock, indent=2) + '\n')
+        z.writestr(entry(f'{name}/kit/bootstrap.txt', 0o100644), '\n'.join(boot) + '\n')
         for launcher in ('flash-mac.command', 'flash-windows.cmd'):
-            data = src.read(f'kit/{launcher}')
-            zi = zipfile.ZipInfo(f'{name}/{launcher}', date_time=(2026, 1, 1, 0, 0, 0))
-            zi.external_attr = (0o100755 if launcher.endswith('.command') else 0o100644) << 16
-            zi.compress_type = zipfile.ZIP_DEFLATED
-            z.writestr(zi, data)
+            z.writestr(entry(f'{name}/{launcher}', 0o100755 if launcher.endswith('.command') else 0o100644),
+                       src.read(f'kit/{launcher}'))
+    with zipfile.ZipFile(zpath) as z:                   # nothing may come out unreadable
+        bad = [i.filename for i in z.infolist() if not (i.external_attr >> 16) & 0o400]
+        if bad:
+            raise SystemExit(f'entries without permissions: {bad[:5]}')
     for f in lock['assets']:
         shutil.copy2(os.path.join(a.assets, f), a.out)
     with open(os.path.join(a.out, 'SHA256SUMS'), 'w') as f:
