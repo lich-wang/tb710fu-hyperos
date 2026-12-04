@@ -18,6 +18,7 @@ if exist "%KIT%kit\bootstrap.txt" for /f "usebackq tokens=1-3" %%a in ("%KIT%kit
 if not defined URL if exist "%PY%" goto run
 if not defined URL goto nourl
 if not exist "%PY%" goto fetch
+if not exist "%RT%\bin\aria2c.exe" goto fetch
 findstr /c:"%SHA%" "%STAMP%" >nul 2>&1 || goto fetch
 goto run
 
@@ -36,9 +37,10 @@ if /i not "%GOT%"=="%SHA%" goto badhash
 
 :unpack
 if exist "%RT%\python" rmdir /s /q "%RT%\python"
+if exist "%RT%\bin" rmdir /s /q "%RT%\bin"
 tar -xf "%F%" -C "%RT%" || goto unpackfail
 if not exist "%RT%\.installed" mkdir "%RT%\.installed"
-> "%STAMP%" echo {"sha256": "%SHA%", "url": "%URL%", "paths": ["python"]}
+> "%STAMP%" echo {"sha256": "%SHA%", "url": "%URL%", "paths": ["python", "bin"]}
 
 :run
 "%PY%" -E -s -X utf8 "%KIT%kit\kit.py" %*

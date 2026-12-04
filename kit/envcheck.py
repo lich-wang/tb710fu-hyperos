@@ -79,7 +79,8 @@ def status(root, items):
         if not it.get('sha256'):
             out.append((it, 'unpinned'))
         elif it.get('bootstrap'):
-            out.append((it, 'ok' if stamp_sha(root, it) == it['sha256'] else 'restart'))
+            # the launcher (re)installs it whenever the record, Python or aria2c is off: restarting it repairs this
+            out.append((it, 'ok' if stamp_sha(root, it) == it['sha256'] and aria2(root) else 'restart'))
         else:
             out.append((it, 'ok' if installed(root, it) else 'missing'))
     return out
