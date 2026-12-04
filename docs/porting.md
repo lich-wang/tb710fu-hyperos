@@ -95,7 +95,7 @@ Ubuntu 的 secilc 3.9 不认识 Android 17 新加的 `(policycap functionfs_secl
 | `wmhp.sh` + `wmhp/*.xml` | 把窗口规则（平行视界、固定方向、自动 UI 列表）写进 `/data/system/cloudFeature_*` 并 `chattr +i` 锁住 | 先去掉；平板应用显示有问题时，再用自己的 overlay 或数据文件实现，不锁文件 |
 | `lwky_smart_charge_hyper` | 按电量和屏幕状态写 `/sys/class/power_supply/battery/charge_control_limit` 和 `charging_enable` | **去掉**。这多半就是之前 Linux 下看到的"只充到 80%"（推测）。充电上限以后用小米的 micharge 或设置项来做 |
 | `lwky_cover` | 静态链接的小程序，读 `hall_irq` 和 `persist.sys.device_case_enabled`，按皮套开合控制背光 | 待真机：先看联想 vendor 自己有没有处理皮套。需要的话自己写，不用来历不明的二进制 |
-| `on property:*` 那几段 chmod/write（`/proc/gesture_control`、`/proc/support_pen`、`/proc/game_mode`，以及 `/sys/class/xm_power/*`） | 把小米设置项（双击唤醒、手写笔、高触控采样率）接到联想内核的节点上 | **保留并重写**：`/proc/*` 那几段是真实功能（手写笔开关等）；`xm_power` 在联想内核上不存在，去掉 |
+| `on property:*` 那几段 chmod/write（`/proc/gesture_control`、`/proc/support_pen`、`/proc/game_mode`，以及 `/sys/class/xm_power/*`） | 把小米设置项（双击唤醒、手写笔、高触控采样率）接到联想内核的节点上 | **去掉**：联想 vendor 策略不让 init 改 `/proc` 下的文件（`chown`/`chmod`/`write` 全被拒，#119），这段从来没生效过；双击唤醒改由 vendor 的 ITouchFeature 服务（见 #6）；`xm_power` 在联想内核上不存在 |
 | `start micharge-hal_lwky` | 启动 micharge HAL | 跟着 micharge 的决定走 |
 | `lwky.hyper.*` 属性 | 机型伪装，供 vendor 脚本读取 | 不要（vendor 那边改成写死，见上） |
 
@@ -117,6 +117,14 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     vendor 进程注册 VINTF 服务必须声明）、`vendor_file_contexts`/`vendor_service_contexts` 各一行、`vendor_sepolicy.cil` 里自己的域
     `tb_mtdstub`（只有 init 启动、向 servicemanager 注册，以及 platform_app、system_app、system_server 查找和调用）。平台类型按
     `plat_sepolicy_vers.txt` 的版本取名（联想 495 是 34.0），构建时核对 `plat_pub_versioned.cil` 里有这些类型。
+  - 双击亮屏（#119）：小米设置的「双击亮屏」由 `TouchWakeUpFeatureManager` 调触控 HAL `vendor.xiaomi.hw.touchfeature.ITouchFeature/default`
+    的 `setModeValue(0, TOUCH_DOUBLETAP_MODE=14, 1/0)`，而且只在 `ro.vendor.touchfeature.type` 第 0 位为 1 时才调；联想 vendor 没有这个 HAL，
+    联想触摸驱动的开关是 `/proc/gesture_control`（root 所有，init 改不了它的属主）。vendor 步骤加一个 ITouchFeature V1（`tools/touchstub/`，
+    做法同上）：只实现双击这一项，写 `/proc/gesture_control` 的 `1`/`0` 并能读回；其它 setter 返回 -1，getter 返回 0、空串或 4 个 0
+    （Java 端 `getModeValue` 按 4 个 int 读），回调只登记不调用。服务以 root 跑在自己的域 `tb_touchstub`，策略只多一条写 proc 文件；
+    `ro.vendor.touchfeature.type=1` 标成 `vendor_public_vendor_default_prop`（QTI 公开的 vendor 属性，system_server 和设置能读）。
+    两个服务共用 `vendor.py` 的 `apply_stub`：所有检查在第一次写入前做完，vendor 里已有同名服务、文件、类型或属性就原样保留并说明原因。
+    AOD（息屏显示）不做：屏是 LCD，联想原厂 `ro.vendor.config.lgsi.aod.support=0`。
     离线：联想 495 vendor + 小米 OS4.0.12.0 的系统侧策略用 secilc 联编通过；完整 neverallow 检查和不加时一样（原有 84 处，开机现编时跳过），没有新增。
   - 做法是用 e2fsprogs 原地修改 ext4（先 `e2fsck -E unshare_blocks` 去掉 Android 的块去重，再用 debugfs 替换文件，保留权限、属主和 SELinux 标签，最后收缩）；
   - odm、vendor_dlkm、system_dlkm 原样；四个镜像都去掉了 AVB footer，由构建重签；
@@ -128,7 +136,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     - 联想手写笔蓝牙 HID（#87）：框架侧逐项确认四项 MIPP 布尔配置均唯一后，关闭这四项并写入原生 SKU 解析器的配置位置。vendor 侧检查蓝牙 rc，仅在找到唯一的目标服务且没有已有 MIPP 配置时追加 init 动作，运行时限于 TB710FU + yupei。两侧分别在构建输出及各自的 JSON 中记录应用结果或跳过原因。联想 495 + OS4.0.12.0.XPZCNXM 上已验证单击返回、双击截图、三击回桌面和长按最近任务；其他组合仍需实机验证。
     - 加 Lenovo Tab Pen Plus 按键映射；
     - 加磁吸皮套按键映射 `hall_irq.kl`（#54）：霍尔传感器 `hall_irq` 合 / 开时发的是按键 252 / 253，不是 `SW_LID`，安卓的合盖休眠收不到；映射成 `SLEEP`（合上）/ `WAKEUP`（打开）。合 / 开对应哪个码按 `getevent` 抓到的顺序推断，真机核对；
-    - 加 `etc/init/tb710fu.rc`：手写笔、双击唤醒、高触控采样率接到联想触摸驱动的 `/proc` 节点，lwky 的其余部分都不要；
+    - 不加 lwky 的 `tb710fu.rc`：它的 `/proc` 写入都被 SELinux 拒绝（#119）；双击唤醒由 vendor 的 ITouchFeature 服务接管（见 #6）；
     - `product/pangu/system` 和 mi_ext 的系统权限文件移进来。小米 vendor 开机时会把它们叠上去，联想 vendor 不会；com.tms.* NFC jar 不带。
   - **system_ext**：不改，直接复制。
   - **product**：
@@ -159,6 +167,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     小米相机的混淆类名变了（角色表 `r6.1/e` → `s6.1/d`，persist 自检 `E1/Y0` → `F1/R0`），按日志字符串 / 未混淆类名定位仍各找到唯一一处；
     `app/Updater` 位置没变。真机（装着 Freedom，`flash --stage system`）进桌面正常，`verifiedbootstate=green`。
   - OS4.0.5.0 实测（3 分 36 秒）：和小米原镜像逐项比对，system 只有 `build.prop` 内容变了、新增 10 个条目；product 只有 `etc/build.prop` 变了，删掉 pangu（24 个条目）、新增 mi_ext 的 139 个条目。所有共有路径的元数据都不变，新增条目都有指定的元数据。
-  - 待真机：人脸解锁（yupei 声明的是 TEE 人脸，这里没有）、`device_features/yupei.xml` 里的 144Hz 等参数和这块屏是否相符。
+  - 人脸解锁不可用：yupei 声明的是小米 TEE 人脸，联想 vendor 没有小米人脸服务；`device_features/yupei.xml` 的人脸地区列表清空、人脸开关关掉，设置里不再出现会闪退的人脸入口（#118）。联想 vendor 里那套 QTI Face3D HAL 原厂也没启用，没接。
+  - 待真机：`device_features/yupei.xml` 里的 144Hz 等参数和这块屏是否相符。
 - **#8（启动链）✅**：`tb710fu.py bootchain [--no-verity]`，详见 [boot-chain.md](boot-chain.md#新流程的启动链bootchain)。
 - **#11（真机）**：逐项确认色彩风格、充电、手写笔、皮套、相机/视频、小米账号等功能；缺哪个 HAL 再按上面的办法从 yupei 加，并给它写最小 SELinux 策略。

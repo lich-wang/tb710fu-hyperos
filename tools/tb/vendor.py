@@ -3,7 +3,8 @@
   vendor       Lenovo stock + an erofs entry next to every ext4 logical partition in
                /etc/fstab.qcom (the Xiaomi system, system_ext and product are EROFS); avb= flags are kept.
                Matching Lenovo configurations also get the pen action (#87), the yupei refresh switch (#97)
-               and an empty IMTService for Find Device (#89, tools/mtdstub/).
+               an empty IMTService for Find Device (#89, tools/mtdstub/) and an ITouchFeature that passes
+               Xiaomi's double tap to wake switch to the Lenovo touch driver (#119, tools/touchstub/).
   odm, vendor_dlkm, system_dlkm   Lenovo stock, unchanged
 
 Output: work/build/vendor/<Lenovo source>/<name>.img, plain filesystems with the AVB footer and hashtree removed
@@ -43,80 +44,111 @@ on boot && property:ro.product.vendor.device=TB710FU && property:ro.product.devi
 
 PASS = ('odm', 'vendor_dlkm', 'system_dlkm')
 
-# Empty IMTService for Find Device (#89): source and build script in tools/mtdstub/.
-MTD_INSTANCE = 'vendor.xiaomi.hardware.aidl.mtdservice.IMTService/default'
-MTD_STUB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'mtdstub', 'mtdstub')
-MTD_BIN = '/bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-stub'
-MTD_RC = '/etc/init/vendor.xiaomi.hardware.aidl.mtdservice-stub.rc'
-MTD_VINTF = '/etc/vintf/manifest/vendor.xiaomi.hardware.aidl.mtdservice-stub.xml'
+TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEPOLICY = '/etc/selinux/vendor_sepolicy.cil'
 PLAT_PUB = '/etc/selinux/plat_pub_versioned.cil'
 SEPOLICY_VERS = '/etc/selinux/plat_sepolicy_vers.txt'
 FILE_CONTEXTS = '/etc/selinux/vendor_file_contexts'
 SERVICE_CONTEXTS = '/etc/selinux/vendor_service_contexts'
-MTD_RC_TEXT = b'''# Empty IMTService for Find Device (TB710FU, tb710fu-hyperos #89)
-service vendor.mtdservice-stub /vendor/bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-stub
-    class hal
-    user nobody
-    group nobody
-'''
-MTD_VINTF_TEXT = b'''<manifest version="1.0" type="device">
-    <hal format="aidl">
-        <name>vendor.xiaomi.hardware.aidl.mtdservice</name>
-        <version>1</version>
-        <interface>
-            <name>IMTService</name>
-            <instance>default</instance>
-        </interface>
-    </hal>
-</manifest>
-'''
-MTD_FILE_CONTEXT = (r'/(vendor|system/vendor)/bin/hw/vendor\.xiaomi\.hardware\.aidl\.mtdservice-stub'
-                    '    u:object_r:tb_mtdstub_exec:s0')
-MTD_SERVICE_CONTEXT = f'{MTD_INSTANCE}    u:object_r:tb_mtdstub_service:s0'
-MTD_TYPES = ('tb_mtdstub', 'tb_mtdstub_exec', 'tb_mtdstub_service')
-# Platform types the rules use; {v} is the vendor policy version (34.0 -> 34_0).
-MTD_PLATFORM = ('init', 'servicemanager', 'platform_app', 'system_app', 'system_server')
-# A vendor HAL domain like Lenovo's own (hal_lenovodisplay_default), reduced to what an empty service needs:
-# started by init, registers with servicemanager, called by the apps that use IMTService.
-MTD_CIL = '''; Empty IMTService for Find Device (TB710FU, tb710fu-hyperos #89)
-(type tb_mtdstub)
-(roletype object_r tb_mtdstub)
-(type tb_mtdstub_exec)
-(roletype object_r tb_mtdstub_exec)
-(type tb_mtdstub_service)
-(roletype object_r tb_mtdstub_service)
-(typeattributeset domain (tb_mtdstub))
-(typeattributeset halserverdomain (tb_mtdstub))
-(typeattributeset file_type (tb_mtdstub_exec))
-(typeattributeset exec_type (tb_mtdstub_exec))
-(typeattributeset vendor_file_type (tb_mtdstub_exec))
-(typeattributeset service_manager_type (tb_mtdstub_service))
-(typeattributeset hal_service_type (tb_mtdstub_service))
-(typeattributeset protected_service (tb_mtdstub_service))
-(allow init_{v} tb_mtdstub_exec (file (read getattr map execute open)))
-(allow init_{v} tb_mtdstub (process (transition)))
-(allow tb_mtdstub tb_mtdstub_exec (file (read getattr map execute open entrypoint)))
-(dontaudit init_{v} tb_mtdstub (process (noatsecure)))
-(allow init_{v} tb_mtdstub (process (siginh rlimitinh)))
-(typetransition init_{v} tb_mtdstub_exec process tb_mtdstub)
-(allow tb_mtdstub servicemanager_{v} (binder (call transfer)))
-(allow servicemanager_{v} tb_mtdstub (binder (transfer)))
-(allow tb_mtdstub servicemanager_{v} (fd (use)))
-(allow servicemanager_{v} tb_mtdstub (dir (search)))
-(allow servicemanager_{v} tb_mtdstub (file (read open)))
-(allow servicemanager_{v} tb_mtdstub (process (getattr)))
-(allow tb_mtdstub tb_mtdstub_service (service_manager (add find)))
-(allow platform_app_{v} tb_mtdstub_service (service_manager (find)))
-(allow system_app_{v} tb_mtdstub_service (service_manager (find)))
-(allow system_server_{v} tb_mtdstub_service (service_manager (find)))
-(allow platform_app_{v} tb_mtdstub (binder (call transfer)))
-(allow system_app_{v} tb_mtdstub (binder (call transfer)))
-(allow system_server_{v} tb_mtdstub (binder (call transfer)))
-(allow tb_mtdstub platform_app_{v} (binder (transfer)))
-(allow tb_mtdstub system_app_{v} (binder (transfer)))
-(allow tb_mtdstub system_server_{v} (binder (transfer)))
-'''
+
+
+def stub_cil(domain, title, clients, extra=''):
+    """A vendor HAL domain like Lenovo's own (hal_lenovodisplay_default), reduced to what a small AIDL service
+    needs: started by init, registers with servicemanager, called by `clients`. {v} is the vendor policy
+    version (34.0 -> 34_0)."""
+    lines = [f'; {title}']
+    for t in (domain, domain + '_exec', domain + '_service'):
+        lines += [f'(type {t})', f'(roletype object_r {t})']
+    lines += [f'(typeattributeset domain ({domain}))', f'(typeattributeset halserverdomain ({domain}))',
+              f'(typeattributeset file_type ({domain}_exec))', f'(typeattributeset exec_type ({domain}_exec))',
+              f'(typeattributeset vendor_file_type ({domain}_exec))',
+              f'(typeattributeset service_manager_type ({domain}_service))',
+              f'(typeattributeset hal_service_type ({domain}_service))',
+              f'(typeattributeset protected_service ({domain}_service))',
+              f'(allow init_{{v}} {domain}_exec (file (read getattr map execute open)))',
+              f'(allow init_{{v}} {domain} (process (transition)))',
+              f'(allow {domain} {domain}_exec (file (read getattr map execute open entrypoint)))',
+              f'(dontaudit init_{{v}} {domain} (process (noatsecure)))',
+              f'(allow init_{{v}} {domain} (process (siginh rlimitinh)))',
+              f'(typetransition init_{{v}} {domain}_exec process {domain})',
+              f'(allow {domain} servicemanager_{{v}} (binder (call transfer)))',
+              f'(allow servicemanager_{{v}} {domain} (binder (transfer)))',
+              f'(allow {domain} servicemanager_{{v}} (fd (use)))',
+              f'(allow servicemanager_{{v}} {domain} (dir (search)))',
+              f'(allow servicemanager_{{v}} {domain} (file (read open)))',
+              f'(allow servicemanager_{{v}} {domain} (process (getattr)))',
+              f'(allow {domain} {domain}_service (service_manager (add find)))']
+    lines += [f'(allow {c}_{{v}} {domain}_service (service_manager (find)))' for c in clients]
+    lines += [f'(allow {c}_{{v}} {domain} (binder (call transfer)))' for c in clients]
+    lines += [f'(allow {domain} {c}_{{v}} (binder (transfer)))' for c in clients]
+    return '\n'.join(lines) + '\n' + extra
+
+
+def stub_vintf(package, interface):
+    return ('<manifest version="1.0" type="device">\n'
+            '    <hal format="aidl">\n'
+            f'        <name>{package}</name>\n'
+            '        <version>1</version>\n'
+            '        <interface>\n'
+            f'            <name>{interface}</name>\n'
+            '            <instance>default</instance>\n'
+            '        </interface>\n'
+            '    </hal>\n'
+            '</manifest>\n').encode()
+
+
+# Small vendor AIDL services built from tools/<name>/ (checked-in binary + sha256, never built here).
+# Each entry: name, instance, files, contexts, the platform types its rules use, the SELinux text and the
+# vendor properties it needs (key, value, property type, kind for vendor_property_contexts).
+#
+# mtdstub (#89): an empty IMTService, so Find Device stops waiting forever for Xiaomi's TEE service.
+MTD = {
+    'name': 'mtdstub',
+    'instance': 'vendor.xiaomi.hardware.aidl.mtdservice.IMTService/default',
+    'bin': '/bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-stub',
+    'rc': '/etc/init/vendor.xiaomi.hardware.aidl.mtdservice-stub.rc',
+    'rc_text': (b'# Empty IMTService for Find Device (TB710FU, tb710fu-hyperos #89)\n'
+                b'service vendor.mtdservice-stub /vendor/bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-stub\n'
+                b'    class hal\n'
+                b'    user nobody\n'
+                b'    group nobody\n'),
+    'vintf': '/etc/vintf/manifest/vendor.xiaomi.hardware.aidl.mtdservice-stub.xml',
+    'vintf_text': stub_vintf('vendor.xiaomi.hardware.aidl.mtdservice', 'IMTService'),
+    'file_context': (r'/(vendor|system/vendor)/bin/hw/vendor\.xiaomi\.hardware\.aidl\.mtdservice-stub'
+                     '    u:object_r:tb_mtdstub_exec:s0'),
+    'domain': 'tb_mtdstub',
+    'platform': ('init', 'servicemanager', 'platform_app', 'system_app', 'system_server'),
+    'cil': stub_cil('tb_mtdstub', 'Empty IMTService for Find Device (TB710FU, tb710fu-hyperos #89)',
+                    ('platform_app', 'system_app', 'system_server')),
+    'props': (),
+}
+# touchstub (#119): ITouchFeature for Xiaomi's "double tap to wake" switch, written to the Lenovo touch
+# driver's /proc/gesture_control. The node is root-owned (init may not chown /proc files), so the service runs
+# as root in its own domain, allowed to write proc files only. ro.vendor.touchfeature.type bit 0 tells the
+# framework (TouchWakeUpFeatureManager) the HAL supports double tap; it is labelled with the QTI public vendor
+# property type, which system_server and the Settings app can read.
+TOUCH = {
+    'name': 'touchstub',
+    'instance': 'vendor.xiaomi.hw.touchfeature.ITouchFeature/default',
+    'bin': '/bin/hw/vendor.xiaomi.hw.touchfeature-stub',
+    'rc': '/etc/init/vendor.xiaomi.hw.touchfeature-stub.rc',
+    'rc_text': (b'# ITouchFeature double tap to wake -> /proc/gesture_control (TB710FU, tb710fu-hyperos #119)\n'
+                b'service vendor.touchfeature-stub /vendor/bin/hw/vendor.xiaomi.hw.touchfeature-stub\n'
+                b'    class hal\n'
+                b'    user root\n'
+                b'    group system\n'),
+    'vintf': '/etc/vintf/manifest/vendor.xiaomi.hw.touchfeature-stub.xml',
+    'vintf_text': stub_vintf('vendor.xiaomi.hw.touchfeature', 'ITouchFeature'),
+    'file_context': (r'/(vendor|system/vendor)/bin/hw/vendor\.xiaomi\.hw\.touchfeature-stub'
+                     '    u:object_r:tb_touchstub_exec:s0'),
+    'domain': 'tb_touchstub',
+    'platform': ('init', 'servicemanager', 'platform_app', 'system_app', 'system_server', 'proc'),
+    'cil': stub_cil('tb_touchstub', 'ITouchFeature double tap to wake (TB710FU, tb710fu-hyperos #119)',
+                    ('platform_app', 'system_app', 'system_server'),
+                    '(allow tb_touchstub proc_{v} (file (read write open getattr)))\n'),
+    'props': ((b'ro.vendor.touchfeature.type', b'1', b'vendor_public_vendor_default_prop', b'int'),),
+}
+STUBS = (MTD, TOUCH)
 
 
 # ---------------------------------------------------------------- fstab
@@ -344,54 +376,74 @@ def add_file(img, path, data, mode, uid, gid, label):
         raise SourceError(f'{path}: 新建文件不对 {got[:3]}')
 
 
-def mtd_stub_binary():
-    """The checked-in stub and its pinned sha256 (tools/mtdstub/mtdstub.sha256)."""
-    with open(MTD_STUB + '.sha256') as f:
+def stub_binary(stub):
+    """The checked-in stub and its pinned sha256 (tools/<name>/<name>.sha256)."""
+    path = os.path.join(TOOLS, stub['name'], stub['name'])
+    with open(path + '.sha256') as f:
         want = f.read().split()[0]
-    with open(MTD_STUB, 'rb') as f:
+    with open(path, 'rb') as f:
         data = f.read()
     if hashlib.sha256(data).hexdigest() != want:
-        raise SourceError(f'{MTD_STUB} 的 sha256 和 mtdstub.sha256 不一致')
+        raise SourceError(f'{path} 的 sha256 和 {stub["name"]}.sha256 不一致')
     return data, want
 
 
-def apply_mtd_stub(img):
-    """Add an empty IMTService so Find Device stops waiting for Xiaomi's TEE service (#89)."""
+def apply_stub(img, stub):
+    """Add one small vendor AIDL service (see STUBS). Every check runs before the first change; a vendor that
+    already has the service, its files, types or properties is left alone with the reason."""
     files = {}
-    for path in ('/build.prop', SEPOLICY, PLAT_PUB, SEPOLICY_VERS, FILE_CONTEXTS, SERVICE_CONTEXTS):
+    for path in ('/build.prop', SEPOLICY, PLAT_PUB, SEPOLICY_VERS, FILE_CONTEXTS, SERVICE_CONTEXTS,
+                 PROPERTY_CONTEXTS):
         files[path] = read_regular(img, path)
         if files[path] is None:
             return f'跳过：没有 {path}'
     props = [line.partition(b'=') for line in files['/build.prop'].splitlines()]
     if [v.strip() for k, _, v in props if k.strip() == b'ro.product.vendor.device'] != [b'TB710FU']:
         return '跳过：vendor 机型不匹配或不唯一'
-    if MTD_INSTANCE.encode() in files[SERVICE_CONTEXTS]:
-        return '跳过：vendor 已经有 IMTService 的服务上下文'
-    for path in (MTD_BIN, MTD_RC, MTD_VINTF):
+    if stub['instance'].encode() in files[SERVICE_CONTEXTS]:
+        return f'跳过：vendor 已经有 {stub["instance"]} 的服务上下文'
+    for path in (stub['bin'], stub['rc'], stub['vintf']):
         if debugfs(img, f'stat {path}', missing_ok=path) is not None:
             return f'跳过：已有 {path}'
+    domain = stub['domain']
     names = set(re.findall(rb'\((?:type|typeattribute) (\S+)\)', files[SEPOLICY]))
-    if names & {t.encode() for t in MTD_TYPES}:
+    if names & {t.encode() for t in (domain, domain + '_exec', domain + '_service')}:
         return '跳过：vendor 策略里已有同名类型'
     vers = files[SEPOLICY_VERS].strip().decode()
     if not re.fullmatch(r'\d+\.\d+|\d{6}', vers):
         return f'跳过：看不懂策略版本 {vers!r}'
     v = vers.replace('.', '_')
     declared = set(re.findall(rb'\(typeattribute (\S+)\)', files[PLAT_PUB]))
-    missing = [f'{t}_{v}' for t in MTD_PLATFORM if f'{t}_{v}'.encode() not in declared]
+    missing = [f'{t}_{v}' for t in stub['platform'] if f'{t}_{v}'.encode() not in declared]
     if missing:
         return '跳过：平台策略里没有 ' + '、'.join(missing)
+    rules = [line.split() for line in files[PROPERTY_CONTEXTS].splitlines()
+             if line.strip() and not line.lstrip().startswith(b'#')]
+    for key, _, ptype, _ in stub['props']:
+        if any(k.strip() == key for k, _, _ in props):
+            return f'跳过：vendor build.prop 已经有 {key.decode()}'
+        if ptype not in names:
+            return f'跳过：vendor 策略里没有属性类型 {ptype.decode()}'
+        for rule in rules:
+            # an exact rule for this key, or a more specific prefix than ro.vendor. that would win over ours
+            if rule[0] == key or (key.startswith(rule[0]) and rule[0] != b'ro.vendor.' and rule[2:3] != [b'exact']):
+                return f'跳过：{key.decode()} 已有属性映射 {rule[0].decode()}'
 
-    data, sha = mtd_stub_binary()
-    add_file(img, MTD_BIN, data, 0o755, 0, 2000, 'u:object_r:tb_mtdstub_exec:s0')
-    add_file(img, MTD_RC, MTD_RC_TEXT, 0o644, 0, 0, 'u:object_r:vendor_configs_file:s0')
-    add_file(img, MTD_VINTF, MTD_VINTF_TEXT, 0o644, 0, 0, 'u:object_r:vendor_configs_file:s0')
-    for path, add in ((FILE_CONTEXTS, MTD_FILE_CONTEXT), (SERVICE_CONTEXTS, MTD_SERVICE_CONTEXT),
-                      (SEPOLICY, MTD_CIL.replace('{v}', v))):
-        original = files[path]
+    data, sha = stub_binary(stub)
+    add_file(img, stub['bin'], data, 0o755, 0, 2000, f'u:object_r:{domain}_exec:s0')
+    add_file(img, stub['rc'], stub['rc_text'], 0o644, 0, 0, 'u:object_r:vendor_configs_file:s0')
+    add_file(img, stub['vintf'], stub['vintf_text'], 0o644, 0, 0, 'u:object_r:vendor_configs_file:s0')
+    adds = [(FILE_CONTEXTS, stub['file_context'].encode()),
+            (SERVICE_CONTEXTS, f'{stub["instance"]}    u:object_r:{domain}_service:s0'.encode()),
+            (SEPOLICY, stub['cil'].replace('{v}', v).encode())]
+    for key, value, ptype, kind in stub['props']:
+        adds += [('/build.prop', key + b'=' + value), (PROPERTY_CONTEXTS, b' '.join((key, b'u:object_r:' + ptype + b':s0', b'exact', kind)))]
+    for path, add in adds:
+        original = read_regular(img, path)
         newline = b'' if original.endswith(b'\n') else b'\n'
-        replace_file(img, path, original + newline + add.encode() + (b'' if add.endswith('\n') else b'\n'))
-    return f'已应用：{MTD_BIN}（sha256 {sha[:16]}…）、rc、VINTF、SELinux（策略版本 {vers}）'
+        replace_file(img, path, original + newline + add + (b'' if add.endswith(b'\n') else b'\n'))
+    extra = ''.join('、' + k.decode() + '=' + val.decode() for k, val, _, _ in stub['props'])
+    return f'已应用：{stub["bin"]}（sha256 {sha[:16]}…）、rc、VINTF、SELinux（策略版本 {vers}）{extra}'
 
 
 def _crc32c_table():
@@ -488,7 +540,8 @@ def edit_vendor(src, dest):
         replace_file(dest, FSTAB, new.encode())
     pen_status = apply_pen_init(dest)
     refresh_status = apply_refresh_switch(dest)
-    mtd_status = apply_mtd_stub(dest)
+    mtd_status = apply_stub(dest, MTD)
+    touch_status = apply_stub(dest, TOUCH)
     if not fsck_clean(dest):
         raise SourceError('vendor: 改完后 e2fsck 检查不干净')
     run(resize, '-M', dest)
@@ -496,7 +549,7 @@ def edit_vendor(src, dest):
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
     return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'refresh_switch': refresh_status,
-            'mtd_stub': mtd_status, 'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
+            'mtd_stub': mtd_status, 'touch_stub': touch_status, 'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
             'after_sha256': hashlib.sha256(new.encode()).hexdigest()}
 
 
@@ -585,5 +638,7 @@ def report(out, res):
             print(f'vendor 刷新率开关：{c["refresh_switch"]}')
         if 'mtd_stub' in c:
             print(f'vendor 查找设备空 IMTService：{c["mtd_stub"]}')
+        if 'touch_stub' in c:
+            print(f'vendor 双击亮屏 ITouchFeature：{c["touch_stub"]}')
     print(f'\n✅ {out}')
     return True
