@@ -11,7 +11,7 @@ redistributable dependency of kit/deps.json already unpacked into runtime/<platf
 written (the launcher and the environment check accept them as installed). Only what may not be redistributed
 (Google's SDK tools) is left for the environment check to download.
 """
-import argparse, hashlib, io, json, os, shutil, stat, subprocess, sys, tempfile, urllib.request, zipfile
+import argparse, hashlib, io, json, os, shutil, stat, subprocess, sys, tempfile, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EPOCH = (2026, 1, 1, 0, 0, 0)
@@ -89,23 +89,22 @@ def main():
 
 
 def fetch(it, cache):
-    """An upstream archive of `it` in `cache`, checked against its size and sha256 (mirrors tried in turn)."""
+    """An upstream archive of `it` in `cache`, checked against its size and sha256; downloaded with aria2c from the
+    address and its mirrors (#120)."""
     os.makedirs(cache, exist_ok=True)
-    dest = os.path.join(cache, it['url'].rsplit('/', 1)[-1].replace('%2B', '+'))
-    if os.path.isfile(dest) and os.path.getsize(dest) == it['bytes'] and sha256(dest) == it['sha256']:
-        return dest
-    for url in [it['url'], *it.get('mirrors', [])]:
-        try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'tb710fu-kit-release'})
-            with urllib.request.urlopen(req, timeout=120) as r, open(dest, 'wb') as f:
-                shutil.copyfileobj(r, f, 1 << 20)
-        except OSError as e:
-            print(f'  {url}: {e}')
-            continue
-        if os.path.getsize(dest) == it['bytes'] and sha256(dest) == it['sha256']:
-            return dest
-        print(f'  {url}: size or sha256 differs')
-    raise SystemExit(f'could not fetch {it["id"]} ({it["url"]})')
+    name = it['url'].rsplit('/', 1)[-1].replace('%2B', '+')
+    dest = os.path.join(cache, name)
+    if not (os.path.isfile(dest) and os.path.getsize(dest) == it['bytes'] and sha256(dest) == it['sha256']):
+        a = shutil.which('aria2c')
+        if not a:
+            raise SystemExit('aria2c is required to fetch the upstream dependencies')
+        subprocess.run([a, '-c', '-x', '8', '-s', '8', '--max-tries=10', '--retry-wait=5', '--file-allocation=none',
+                        '--auto-file-renaming=false', '--allow-overwrite=true', '--console-log-level=warn',
+                        '--summary-interval=0', f'--checksum=sha-256={it["sha256"]}', '-d', cache, '-o', name,
+                        it['url'], *it.get('mirrors', [])], check=False)
+    if not (os.path.isfile(dest) and os.path.getsize(dest) == it['bytes'] and sha256(dest) == it['sha256']):
+        raise SystemExit(f'could not fetch {it["id"]} ({it["url"]})')
+    return dest
 
 
 def zip_tree(stage, top, zpath):

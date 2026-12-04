@@ -46,8 +46,8 @@ Windows 第一次进 9008 时会提示用 Zadig 把驱动换成 WinUSB（每台�
 
 | 依赖 | 来源 |
 |---|---|
-| 运行时：Python 3.12 + edl（bkerler/edl 1cda1a6，依赖按 [`toolchain/requirements-edl.txt`](toolchain/requirements-edl.txt) 的哈希安装）；macOS 另带 aria2c、libusb | 本仓库 Release（CI 用 [`toolchain/runtime-build.py`](toolchain/runtime-build.py) 构建），启动脚本第一次运行时用 curl 下载 |
-| 构建工具：e2fsprogs 1.47.4、erofs-utils 1.9.4、lz4 1.10.0、zstd 1.5.7 | 本仓库 Release：macOS 原生（[`toolchain/macos-build.sh`](toolchain/macos-build.sh)），Windows 为 Cygwin 编译（[`toolchain/cygwin-build.sh`](toolchain/cygwin-build.sh)，连同 Cygwin 运行库、Cygwin Python、openssl、p7zip、aria2，见 [`toolchain/cygwin-package.sh`](toolchain/cygwin-package.sh)）；源码地址和 sha256 见 [`toolchain/sources.txt`](toolchain/sources.txt) |
+| 运行时：Python 3.12 + edl（bkerler/edl 1cda1a6，依赖按 [`toolchain/requirements-edl.txt`](toolchain/requirements-edl.txt) 的哈希安装）；aria2c（macOS 自己编译、带 libusb；Windows 用 aria2 官方原生版） | 本仓库 Release（CI 用 [`toolchain/runtime-build.py`](toolchain/runtime-build.py) 构建），启动脚本第一次运行时用 curl 下载 |
+| 构建工具：e2fsprogs 1.47.4、erofs-utils 1.9.4、lz4 1.10.0、zstd 1.5.7 | 本仓库 Release：macOS 原生（[`toolchain/macos-build.sh`](toolchain/macos-build.sh)），Windows 为 Cygwin 编译（[`toolchain/cygwin-build.sh`](toolchain/cygwin-build.sh)，连同 Cygwin 运行库、Cygwin Python、openssl、p7zip，见 [`toolchain/cygwin-package.sh`](toolchain/cygwin-package.sh)）；源码地址和 sha256 见 [`toolchain/sources.txt`](toolchain/sources.txt) |
 | JRE（Temurin 21）、apktool 3.0.3、7-Zip（macOS）、Zadig 2.9（Windows） | 各自官方地址，固定版本和 sha256 见 [`deps.json`](deps.json)；完整包里已预先放好 |
 | adb（Platform-Tools 37.0.1）、zipalign / apksigner（Build-Tools 36） | Google 官方地址，备用腾讯云镜像（[`deps.json`](deps.json) 的 `mirrors`）；许可不允许转发，只在环境检查时下载 |
 | 小米 yupei 官方全量包 | 小米官方 OTA 地址（`tools/tb/doctor.py` 的 `XIAOMI`） |
@@ -64,7 +64,7 @@ Windows 上的构建步骤在 Cygwin 里跑（Cygwin 的 Python 运行 `tb710fu.
 | [`device.py`](device.py) | 平板状态（没连接 / 安卓 / 9008 / 900E）和自动进 9008 |
 | [`tui.py`](tui.py) | 文字界面（ANSI 绘制，两个平台一样） |
 | [`app.py`](app.py) | 流程：菜单、环境检查、下载、构建、刷入 |
-| [`envcheck.py`](envcheck.py) | 按 `deps.json` 下载（aria2c）、核对、解压 |
+| [`envcheck.py`](envcheck.py) | 按 `deps.json` 下载、核对、解压；所有下载都用运行时里的 aria2c（启动脚本第一次拉运行时用系统 curl） |
 | [`buildcheck.py`](buildcheck.py) | 在构建环境里检查工具是否齐全 |
 | [`superpatch.py`](superpatch.py) | 预构建刷机包里 super_nofind 的块补丁（只在随包附带刷机包时用） |
 | [`toolchain/`](toolchain/) | 依赖的构建与发布脚本（[`../.github/workflows/kit-release.yml`](../.github/workflows/kit-release.yml) 调用） |

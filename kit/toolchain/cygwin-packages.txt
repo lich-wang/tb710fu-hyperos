@@ -2,7 +2,6 @@
 python312
 openssl
 p7zip
-aria2
 libuuid1
 zlib0
 liblzma5

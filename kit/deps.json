@@ -83,7 +83,7 @@
     "windows-x64": [
       {
         "id": "runtime",
-        "what": "Python 3.12（python-build-standalone 20261020）+ edlclient 3.62（bkerler/edl 1cda1a6）及依赖 + OpenSSL 3.5.9（conda-forge）",
+        "what": "Python 3.12（python-build-standalone 20261020）+ edlclient 3.62（bkerler/edl 1cda1a6）及依赖 + aria2c 1.37.0（官方 Windows 版）",
         "source": "release",
         "asset": "runtime-windows-x64.zip",
         "target": "",
@@ -92,7 +92,7 @@
       },
       {
         "id": "toolchain",
-        "what": "Cygwin 运行库 + Cygwin Python 3.12 + e2fsprogs 1.47.4、erofs-utils 1.9.4、lz4 1.10.0、zstd 1.5.7、p7zip、aria2（kit/toolchain/cygwin-build.sh）",
+        "what": "Cygwin 运行库 + Cygwin Python 3.12 + e2fsprogs 1.47.4、erofs-utils 1.9.4、lz4 1.10.0、zstd 1.5.7、p7zip（kit/toolchain/cygwin-build.sh）",
         "source": "release",
         "asset": "toolchain-windows-x64.tar.gz",
         "target": "",
