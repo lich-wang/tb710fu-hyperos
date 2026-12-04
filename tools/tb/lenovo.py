@@ -63,7 +63,15 @@ def extract_super(super_path, slot, out):
     (the rest would only be gigabytes of unusable files).
     """
     with open(super_path, 'rb') as f:
-        lp = layout.parse_lp(f.read(layout.LP_HEAD_BYTES))
+        # The slot's own liblp metadata copy: after an OTA to _b, metadata slot 0 may describe only the _a
+        # partitions (#115). check.py reads the same copy.
+        idx = layout.lp_slot_index(slot)
+        head = f.read(layout.LP_HEAD_BYTES)
+        need = layout.lp_bytes_needed(head, idx)
+        if need > len(head):
+            f.seek(0)
+            head = f.read(need)
+        lp = layout.parse_lp(head, idx)
         res = {}
         for base in ('vendor',) + tuple(b for b in LOGICAL if b != 'vendor'):
             ext = lp.get(base + slot) or (lp.get(base) if not slot else None)
