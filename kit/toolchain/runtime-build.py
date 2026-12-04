@@ -4,6 +4,7 @@
             this project verified (tools/tb/sources.py EDL_COMMIT) and its dependencies (requirements-edl.txt,
             installed with --require-hashes); edl's own loader collection is left out
   macOS:    bin/aria2c and lib/libusb-1.0.dylib from macos-build.sh (--extra <its runtime output>)
+  Windows:  bin/aria2c.exe, the official aria2 1.37.0 Windows build (native TLS; #120)
 
 Usage: python3 runtime-build.py <macos-arm64|windows-x64> <output archive> [--extra DIR]
 Needs git (pip installs edl from its git commit, which also records the commit for `doctor`).
@@ -13,6 +14,8 @@ import argparse, hashlib, os, shutil, subprocess, sys, tarfile, tempfile, urllib
 HERE = os.path.dirname(os.path.abspath(__file__))
 EDL = 'git+https://github.com/bkerler/edl@1cda1a616748d608667b2d13b73a28d3197ceb45'
 PBS = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261020/'
+ARIA2_WIN = ('https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip',
+             '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288')
 PYTHON = {
     'macos-arm64': ('cpython-3.12.15%2B20261020-aarch64-apple-darwin-install_only.tar.gz',
                     '921fc822416bbad146b026d2051dbfe08338ce4144ced64c56afd899a4351752'),
@@ -55,6 +58,16 @@ def main():
     if os.path.isdir(loaders):
         shutil.rmtree(loaders)
         os.makedirs(loaders)
+    if a.platform == 'windows-x64':
+        z = os.path.join(out, 'aria2.zip')
+        fetch(*ARIA2_WIN, z)
+        os.makedirs(os.path.join(out, 'bin'))
+        with zipfile.ZipFile(z) as zf:
+            for member, target in (('aria2-1.37.0-win-64bit-build1/aria2c.exe', 'aria2c.exe'),
+                                   ('aria2-1.37.0-win-64bit-build1/COPYING', 'ARIA2-COPYING')):
+                with zf.open(member) as src, open(os.path.join(out, 'bin', target), 'wb') as dst:
+                    shutil.copyfileobj(src, dst)
+        os.remove(z)
     if a.platform == 'macos-arm64':
         if not a.extra:
             raise SystemExit('--extra <macos-build.sh runtime output> is required on macOS')

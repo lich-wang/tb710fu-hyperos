@@ -1,6 +1,6 @@
 #!/bin/bash
 # TB710FU 刷机工具（macOS，Apple 芯片）：双击运行，或在终端里 ./flash-mac.command
-# 运行时（Python + edl + aria2c）不是 kit/bootstrap.txt 写的那一份时（第一次运行、解压中断、工具包升级），先用 curl
+# 运行时（Python + edl + aria2c）不是 kit/bootstrap.txt 写的那一份、或缺了 Python / aria2c 时（第一次运行、解压中断、工具包升级），先用 curl
 # 下载、核对 sha256、解压；其余依赖在工具里的“环境检查”下载。
 here="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$here/kit/kit.py" ]; then KIT="$here"; else KIT="$(dirname "$here")"; fi
@@ -13,7 +13,7 @@ if [ -z "$line" ]; then
   [ -x "$PY" ] || fail "kit/bootstrap.txt 里没有运行时的下载地址：请从 GitHub Release 下载工具包。"
 else
   read -r _ url sha bytes <<< "$line"
-  if [ ! -x "$PY" ] || ! grep -q "\"$sha\"" "$STAMP" 2>/dev/null; then
+  if [ ! -x "$PY" ] || [ ! -x "$RT/bin/aria2c" ] || ! grep -q "\"$sha\"" "$STAMP" 2>/dev/null; then
     rm -f "$STAMP"
     mkdir -p "$KIT/downloads" "$RT"; f="$KIT/downloads/${url##*/}"
     if ! { [ -f "$f" ] && echo "$sha  $f" | shasum -a 256 -c --quiet >/dev/null 2>&1; }; then

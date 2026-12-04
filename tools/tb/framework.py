@@ -8,7 +8,7 @@ Every change and its reason is listed in docs/porting.md ("框架侧"). In short
   system_ext  unchanged (the image is copied)
   product     mi_ext/product merged in (same reason as pangu); build.prop: 4 KiB pages, no lcd_density,
               Xiaomi Pad 8 identity taken from the yupei odm (the Lenovo odm would otherwise make the device
-              "TB710FU" to the Xiaomi framework), stylus on, skiagl, incremental ".DEV" (Xiaomi account);
+              "TB710FU" to the Xiaomi framework), stylus on, skiagl;
               the two USB NCM overlays from work/overlay/ when present; Xiaomi Camera patched for the Lenovo camera
               HAL (front camera role, persist check; tb/miuicamera.py, #48), its stale prebuilt oat/ dropped; the system
               updater (app/Updater) removed: it would fetch Xiaomi Pad 8's own OTA, whose firmware is for another SoC (#49)
@@ -280,25 +280,27 @@ def system_prop(lines, debug):
 
 def product_prop(lines, miext, keep_finddevice, debug):
     drop = {'ro.product.build.no_bionic_page_size_macro', 'ro.sf.lcd_density'}
-    out = []
-    for l in lines:
+
+    def edit(l):
+        """The TB710FU form of one build.prop line, or None to leave it out. Applied to product's own lines and to
+        the merged mi_ext lines alike: a later line with the same key wins, so a key fixed only in product would
+        be overridden by mi_ext (#116)."""
         k = l.split('=', 1)[0] if '=' in l and not l.startswith('#') else None
         if k in drop:
-            out.append('# removed for TB710FU (4 KiB-page kernel, native density): ' + l)
-        elif k == 'ro.product.cpu.pagesize.max':
-            out.append('ro.product.cpu.pagesize.max=4096')
-        elif k == 'ro.build.version.incremental' and keep_finddevice and not l.endswith('.DEV'):
-            # ".DEV" -> IS_STABLE_VERSION=false -> Xiaomi Account ignores the Find Device status check, which
-            # always fails without Xiaomi's TEE. Do not turn on Find Device on the tablet.
-            out.append(l + '.DEV')
-        elif k and k.startswith('ro.product.product.'):
-            continue                                       # replaced by the identity below
-        else:
-            out.append(l)
+            return '# removed for TB710FU (4 KiB-page kernel, native density): ' + l
+        if k == 'ro.product.cpu.pagesize.max':
+            return 'ro.product.cpu.pagesize.max=4096'
+        if k and k.startswith('ro.product.product.'):
+            return None                                    # replaced by the identity below
+        return l
+
+    out = [e for e in map(edit, lines) if e is not None]
     out += ['', '# ---- merged from mi_ext/etc/build.prop (mi_ext is merged into product) ----']
     for l in miext:
         if l and not l.startswith('#') and not l.startswith('ro.vendor.build.ab_ota_partitions='):
-            out.append(l)
+            e = edit(l)
+            if e is not None:
+                out.append(e)
     out += ['', '# ---- TB710FU ----',
             '# Xiaomi Pad 8 identity (from the yupei odm); product first, so the Lenovo odm does not win',
             'ro.product.property_source_order=product,odm,vendor,system_ext,system']
@@ -308,6 +310,17 @@ def product_prop(lines, miext, keep_finddevice, debug):
             'debug.hwui.renderer=skiagl']
     if debug:
         out += ['', '# TB710FU debug build', 'ro.adb.secure=0', 'ro.debuggable=1']
+    # the value that takes effect is the last one
+    last = {}
+    for l in out:
+        if '=' in l and not l.startswith('#'):
+            k, v = l.split('=', 1)
+            last[k] = v
+    for k in drop:
+        if k in last:
+            raise SourceError(f'product build.prop：{k} 仍然生效')
+    if last.get('ro.product.cpu.pagesize.max', '4096') != '4096':
+        raise SourceError('product build.prop：ro.product.cpu.pagesize.max 不是 4096')
     return out
 
 
@@ -407,8 +420,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False):
     miext_prop = open(os.path.join(M, 'etc', 'build.prop'), encoding='utf-8', errors='surrogateescape').read()
     edit_lines(os.path.join(P.root, 'etc', 'build.prop'),
                lambda ls: product_prop(ls, miext_prop.splitlines(), keep_finddevice, debug))
-    changes['product'].append('build.prop：4K 页、去掉 lcd_density、小米平板 8 身份、手写笔、skiagl'
-                              + ('、.DEV' if keep_finddevice else ''))
+    changes['product'].append('build.prop：4K 页、去掉 lcd_density、小米平板 8 身份、手写笔、skiagl')
     for ov in OVERLAYS:
         src = os.path.join(WORK, 'overlay', ov)
         if os.path.exists(src):

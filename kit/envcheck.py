@@ -1,10 +1,11 @@
 """环境检查：把 kit/deps.json 里本平台的依赖下载到 runtime/<平台>/，核对大小和 sha256 后解压。
 
-依赖都不进仓库。下载用 aria2c（多连接、断点续传）；aria2c 本身还没有时退回 Python 的 urllib。
+依赖都不进仓库。下载只用 aria2c（多连接、断点续传、多个来源）：它在运行时里（macOS 自己编译的、Windows 官方原生版），
+运行时由启动脚本第一次运行时用 curl 拉下来。
 每个依赖解压后在 runtime/<平台>/.installed/<id>.json 记下 sha256：清单变了（升级版本）就重新下载。
 "release" 来源的条目（CI 构建的运行时、工具链）地址和 sha256 来自发布时生成的 kit/deps.lock.json。
 """
-import hashlib, json, os, shutil, subprocess, sys, tarfile, time, urllib.request, zipfile
+import hashlib, json, os, shutil, subprocess, sys, tarfile, time, zipfile
 
 from platform_layer import KIT
 
@@ -78,18 +79,37 @@ def status(root, items):
         if not it.get('sha256'):
             out.append((it, 'unpinned'))
         elif it.get('bootstrap'):
-            out.append((it, 'ok' if stamp_sha(root, it) == it['sha256'] else 'restart'))
+            # the launcher (re)installs it whenever the record, Python or aria2c is off: restarting it repairs this
+            out.append((it, 'ok' if stamp_sha(root, it) == it['sha256'] and aria2(root) else 'restart'))
         else:
             out.append((it, 'ok' if installed(root, it) else 'missing'))
     return out
 
 
 def aria2(root):
-    for c in (os.path.join(root, 'bin', 'aria2c'), os.path.join(root, 'aria2', 'aria2c.exe'),
-              os.path.join(root, 'cygwin', 'bin', 'aria2c.exe'), shutil.which('aria2c')):
-        if c and os.path.isfile(c):
+    """The runtime's aria2c (bin/aria2c on macOS, bin/aria2c.exe on Windows), or None.
+
+    Not the Cygwin aria2 of the Windows toolchain: its GnuTLS handshake gets anti-bot challenge pages from some
+    mirrors (Tencent EdgeOne) where the native Windows build gets the file (#120)."""
+    for c in (os.path.join(root, 'bin', 'aria2c'), os.path.join(root, 'bin', 'aria2c.exe')):
+        if os.path.isfile(c):
             return c
     return None
+
+
+_ARIA2_FLAGS = {}
+
+
+def aria2_flags(a):
+    """Options every aria2c call adds. --async-dns=false makes a c-ares build use the system resolver (Cygwin's
+    c-ares does not know the Windows DNS servers); builds without c-ares (the macOS one) do not have the option."""
+    if a not in _ARIA2_FLAGS:
+        try:
+            out = subprocess.run([a, '--version'], capture_output=True, text=True, timeout=30).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ''
+        _ARIA2_FLAGS[a] = ['--async-dns=false'] if 'Async DNS' in out else []
+    return _ARIA2_FLAGS[a]
 
 
 def download(it, root, say):
@@ -103,45 +123,25 @@ def download(it, root, say):
         if os.path.getsize(dest) >= it['bytes'] or not os.path.exists(dest + '.aria2'):
             os.remove(dest)                 # an older version under the same name, or not resumable: start over
     a = aria2(root)
-    for attempt in range(3):
-        if a:
-            say(f'  aria2c 下载 {name}（{it["bytes"] / 2**20:.1f} MiB）')
-            cmd = [a, '-c', '-x', '8', '-s', '8', '--max-tries=10', '--retry-wait=5', '--file-allocation=none', '--async-dns=false',
-                   '--auto-file-renaming=false', '--allow-overwrite=true', '--console-log-level=warn',
-                   '--summary-interval=0', f'--checksum=sha-256={it["sha256"]}', '-d', CACHE, '-o', name, it['url']]
-            r = subprocess.run(cmd)
-            ok = r.returncode == 0
-        else:
-            say(f'  下载 {name}（{it["bytes"] / 2**20:.1f} MiB，还没有 aria2c，用 Python 下载）')
-            ok = urlget(it['url'], dest, it['bytes'], say)
+    if not a:
+        raise RuntimeError('运行时里没有 aria2c：退出后重新运行启动脚本（它会补全运行时）')
+    urls = [it['url'], *it.get('mirrors', [])]         # one file, several sources, all held to the same sha256
+    tries = 5
+    for attempt in range(tries):
+        say(f'  aria2c 下载 {name}（{it["bytes"] / 2**20:.1f} MiB）')
+        cmd = [a, *aria2_flags(a), '-c', '-x', '8', '-s', '8', '--max-tries=10', '--retry-wait=5', '--file-allocation=none',
+               '--auto-file-renaming=false', '--allow-overwrite=true', '--console-log-level=warn',
+               '--summary-interval=0', f'--checksum=sha-256={it["sha256"]}', '-d', CACHE, '-o', name, *urls]
+        ok = subprocess.run(cmd).returncode == 0
         if ok and os.path.isfile(dest) and os.path.getsize(dest) == it['bytes'] and sha256(dest) == it['sha256']:
             return dest
-        say(f'  {name} 不完整或校验不对，重试（{attempt + 1}/3）')
         if os.path.isfile(dest) and os.path.getsize(dest) >= it['bytes']:
             os.remove(dest)
-        time.sleep(3)
-    raise RuntimeError(f'{name} 下载失败：大小或 sha256 和清单不一致（{it["url"]}）')
-
-
-def urlget(url, dest, size, say):
-    part = dest + '.part'
-    have = os.path.getsize(part) if os.path.exists(part) else 0
-    req = urllib.request.Request(url, headers={'User-Agent': 'tb710fu-kit', **({'Range': f'bytes={have}-'} if have else {})})
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r, open(part, 'ab' if have and r.status == 206 else 'wb') as f:
-            done = have if r.status == 206 else 0
-            last = 0
-            for b in iter(lambda: r.read(1 << 20), b''):
-                f.write(b)
-                done += len(b)
-                if time.monotonic() - last > 2:
-                    say(f'    {done / 2**20:.0f} / {size / 2**20:.0f} MiB')
-                    last = time.monotonic()
-        os.replace(part, dest)
-        return True
-    except OSError as e:
-        say(f'    {e}')
-        return False
+        if attempt + 1 < tries:
+            wait = 3 * 2 ** attempt                     # 3, 6, 12, 24 s: rides out short network trouble
+            say(f'  {name} 没下载好，{wait} 秒后重试（{attempt + 1}/{tries}）')
+            time.sleep(wait)
+    raise RuntimeError(f'{name} 下载失败（试过 {", ".join(urls)}），检查网络后再选 e')
 
 
 def unpack(archive, dest, strip=False):
@@ -163,7 +163,8 @@ def unpack(archive, dest, strip=False):
                     os.chmod(path, os.stat(path).st_mode | 0o755)
     elif '.tar' in os.path.basename(archive):
         with tarfile.open(archive) as t:
-            t.extractall(tmp, filter='data')
+            # 'data' filter where this Python has it (3.12+, recent 3.8-3.11): no absolute or escaping members
+            t.extractall(tmp, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
     else:
         shutil.copy2(archive, os.path.join(tmp, os.path.basename(archive)))
     top = os.listdir(tmp)
@@ -185,6 +186,13 @@ def unpack(archive, dest, strip=False):
 def install(root, it, say):
     f = download(it, root, say)
     say(f'  解压 {it["id"]} …')
+    install_archive(root, it, f)
+    say(f'  ✓ {it["what"]}')
+
+
+def install_archive(root, it, f):
+    """Unpack the checked archive `f` of item `it` under `root` and write its install record (also used by
+    kit/toolchain/assemble.py to pre-install the full release packages)."""
     dest = os.path.join(root, it['target']) if it.get('target') else root
     try:
         os.remove(stamp_path(root, it))                 # until the new unpack is complete
@@ -197,7 +205,6 @@ def install(root, it, say):
     with open(stamp_path(root, it), 'w', encoding='utf-8') as fh:
         json.dump({'sha256': it['sha256'], 'url': it['url'], 'paths': names,
                    'time': time.strftime('%Y-%m-%dT%H:%M:%S')}, fh)
-    say(f'  ✓ {it["what"]}')
 
 
 def ensure(root, items, say):

@@ -18,6 +18,7 @@ if exist "%KIT%kit\bootstrap.txt" for /f "usebackq tokens=1-3" %%a in ("%KIT%kit
 if not defined URL if exist "%PY%" goto run
 if not defined URL goto nourl
 if not exist "%PY%" goto fetch
+if not exist "%RT%\bin\aria2c.exe" goto fetch
 findstr /c:"%SHA%" "%STAMP%" >nul 2>&1 || goto fetch
 goto run
 
@@ -36,9 +37,10 @@ if /i not "%GOT%"=="%SHA%" goto badhash
 
 :unpack
 if exist "%RT%\python" rmdir /s /q "%RT%\python"
+if exist "%RT%\bin" rmdir /s /q "%RT%\bin"
 tar -xf "%F%" -C "%RT%" || goto unpackfail
 if not exist "%RT%\.installed" mkdir "%RT%\.installed"
-> "%STAMP%" echo {"sha256": "%SHA%", "url": "%URL%", "paths": ["python"]}
+> "%STAMP%" echo {"sha256": "%SHA%", "url": "%URL%", "paths": ["python", "bin"]}
 
 :run
 "%PY%" -E -s -X utf8 "%KIT%kit\kit.py" %*
@@ -47,9 +49,12 @@ endlocal
 exit /b
 
 :hash
+rem certutil's output goes through a file: for /f over a command with quoted arguments is parsed unreliably
 set "GOT="
 if not exist "%F%" exit /b
-for /f "skip=1 tokens=* delims=" %%h in ('certutil -hashfile "%F%" SHA256') do if not defined GOT set "GOT=%%h"
+certutil -hashfile "%F%" SHA256 > "%F%.sha256" 2>nul || exit /b
+for /f "usebackq skip=1 tokens=* delims=" %%h in ("%F%.sha256") do if not defined GOT set "GOT=%%h"
+del "%F%.sha256"
 if defined GOT set "GOT=%GOT: =%"
 exit /b
 

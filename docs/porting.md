@@ -132,7 +132,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
   - **system_ext**：不改，直接复制。
   - **product**：
     - mi_ext/product 合并进来，原因同上；
-    - `build.prop`：`pagesize.max=4096`（联想内核是 4K 页），去掉 `lcd_density`，并入 mi_ext 的属性，`.DEV`（小米账号需要，`--no-finddevice` 时不加）、手写笔、skiagl；
+    - `build.prop`：`pagesize.max=4096`（联想内核是 4K 页），去掉 `lcd_density`，并入 mi_ext 的属性（并入的行也按上面改，同名键后者生效）、手写笔、skiagl。不再给 `ro.build.version.incremental` 加 `.DEV`：OS4.0.12.0 起 mi_ext 里的同名键一直把它覆盖掉，实际从未生效，参考平板上小米账号照常登录；查找设备卡住的原因是缺 IMTService（#89、#102），不靠把系统标成开发版绕过（#116）；
     - 机型身份：联想 odm 会把机型报成 `TB710FU`（system 的属性顺序是 odm 优先），小米框架就找不到 `device_features/TB710FU.xml`。所以把 `ro.product.property_source_order` 改成 product 优先，并写入 yupei odm 的身份（Xiaomi / yupei / 25097RP43C）。联想 odm 的 `*_for_attestation` 不动，要和设备出厂写入的身份一致；
     - 两个 NCM overlay 在 `work/overlay/` 下有就带上；
     - 小米相机拍照（#88）：6.6.000820.0 在 TB710FU 上使用标准 JPEG 拍照和单摄人像。普通和人像模式均实拍保存 4160×3120，前置人像预览和前摄拍照保存均正常，实机查看成片时未再出现原报告中的偏色。
