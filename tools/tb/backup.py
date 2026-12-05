@@ -49,7 +49,7 @@ def plan(src):
             skipped.append((n, p['bytes'], '用户数据'))
         elif p['bytes'] >= BIG and n != 'super':
             skipped.append((n, p['bytes'], '超过 4 GiB，不是安卓系统分区'))
-        elif not ITEM_NAME.match(f'{n}.bin'):
+        elif not plain_name(f'{n}.bin'):
             skipped.append((n, p['bytes'], '分区名不能当文件名'))
         elif ',' in n:
             skipped.append((n, p['bytes'], '分区名带逗号（edl 会把它拆成两个名字）'))
@@ -99,13 +99,21 @@ def find_resumable(src):
 # A file name run() may write: <partition>.bin / gpt_*.bin. Any GPT name is allowed except path separators, NUL
 # and a leading dot, so generation (plan) and validation (backup.json read back) use the same rule.
 GPT_NAME = re.compile(r'^gpt_(main|backup)\d+$', re.I)    # gpt_main<L>.bin / gpt_backup<L>.bin are reserved for the GPT
-ITEM_NAME = re.compile(r'^[^/\\\0.][^/\\\0]*\.bin$')
+ITEM_NAME = re.compile(r'^[^/\\\0.:][^/\\\0:]*\.bin$')   # no ':' either: drive or stream on Windows
+# Windows device names: CON.bin opens the console, not a file in the directory (refused on every platform, so a
+# backup made anywhere can be checked anywhere)
+_WIN_RESERVED = {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(10)), *(f'LPT{i}' for i in range(10))}
+
+
+def plain_name(name):
+    """name can be a backup file inside the backup directory on every platform."""
+    return bool(ITEM_NAME.match(name)) and name.split('.')[0].rstrip(' ').upper() not in _WIN_RESERVED
 
 
 def check_item_names(d, items):
     """backup.json is read back from disk: every recorded name must be a plain file name inside d."""
     for name in items:
-        if not ITEM_NAME.match(name):
+        if not plain_name(name):
             raise SourceError(f'{d}/backup.json 里有不合法的文件名 {name!r}，不使用这个备份')
 
 
@@ -130,17 +138,25 @@ def _dir_open(dfd, name):
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
     if isinstance(dfd, int):
         return os.open(name, flags, dir_fd=dfd)
-    path = os.path.join(dfd, name)
-    if os.path.islink(path):
-        raise OSError(f'{path} 是链接')
-    return os.open(path, flags)
+    return os.open(_dir_path(dfd, name), flags)
 
 
 def _dir_unlink(dfd, name):
     if isinstance(dfd, int):
         os.unlink(name, dir_fd=dfd)
     else:
-        os.unlink(os.path.join(dfd, name))
+        os.unlink(_dir_path(dfd, name, follow_check=False))     # unlink removes a link itself, never its target
+
+
+def _dir_path(d, name, follow_check=True):
+    """Path of name inside the pinned directory d (path form, no dir_fd): a plain name only, still inside d after
+    joining, and (follow_check) not a link."""
+    path = os.path.join(d, name)
+    if not plain_name(name) or os.path.dirname(os.path.normpath(path)) != os.path.normpath(d):
+        raise OSError(f'{name!r} 不是备份目录里的普通文件名')
+    if follow_check and os.path.islink(path):
+        raise OSError(f'{path} 是链接')
+    return path
 
 
 def _dir_close(dfd):
