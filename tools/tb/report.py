@@ -29,12 +29,27 @@ def short_serial(s):
 
 
 def revision():
+    """git describe of the checkout; for a Release flash-kit zip (no .git) the COMMIT and kit/VERSION files the
+    release build writes into it (#127)."""
     try:
         r = subprocess.run(['git', '-C', REPO, 'describe', '--always', '--dirty'], capture_output=True, text=True,
                            timeout=10)
-        return r.stdout.strip() or '?'
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
     except (OSError, subprocess.SubprocessError):
-        return '?'
+        pass
+
+    def first_line(*parts):
+        try:
+            with open(os.path.join(REPO, *parts), encoding='utf-8') as f:
+                return f.readline().strip()
+        except OSError:
+            return ''
+
+    commit, version = first_line('COMMIT'), first_line('kit', 'VERSION')
+    if commit:
+        return (f'工具包 v{version}（{commit[:7]}）' if version else commit[:7])
+    return '?'
 
 
 def fingerprint(props):

@@ -8,7 +8,7 @@ profile (check) and the device's full backup (backup). Output: work/build/bootch
                                 the images with a dm-verity hashtree footer (no FEC)
   vbmeta                        testkey_rsa4096; the chain layout of the Lenovo vbmeta (boot loc 3, recovery
                                 loc 1, vbmeta_system loc 2), hash/hashtree descriptors of the images above
-  vbmeta_system                 testkey_rsa2048; system, system_ext, product + the device's own pvmfw
+  vbmeta_system                 testkey_rsa2048 (testkey_rsa4096 when the device chain uses it); system, system_ext, product + the device's own pvmfw
   bootchain.json                rollback indexes used, sha256 of every output, the checks done
 recovery and pvmfw are not written: the device keeps its own (their descriptors/keys must match, checked here).
 recovery is chained to the key the device's recovery is signed with: the test key, or Lenovo's own key on the stock
@@ -32,6 +32,11 @@ VBMETA_HASH = ('init_boot', 'dtbo', 'vendor_boot')          # hash descriptors i
 VBMETA_TREE = ('odm', 'system_dlkm', 'vendor', 'vendor_dlkm')  # hashtree descriptors in vbmeta
 SYSTEM_TREE = ('system', 'system_ext', 'product')           # hashtree descriptors in vbmeta_system
 CHAINS = {'boot': (3, 'rsa4096'), 'recovery': (1, 'rsa4096'), 'vbmeta_system': (2, 'rsa2048')}
+# vbmeta_system on a test-key chain: the 495 no-unlock supplement signs it with testkey_rsa2048, but a chain re-signed
+# by other tools may use testkey_rsa4096 (#127). The build signs it with the key the device's vbmeta chains to, so a
+# later --stage system / upgrade (which keeps the device's vbmeta) still matches.
+VS_KEYS = {'testkey_rsa2048': 'rsa2048', 'testkey_rsa4096': 'rsa4096'}
+KEYFILES = {'rsa4096': (K4096, 'SHA256_RSA4096'), 'rsa2048': (K2048, 'SHA256_RSA2048')}
 VBMETA_PAD = 4096
 
 
@@ -338,6 +343,7 @@ def _build(out, prof, slot, rb, verity, lenovo_dir, vendor_dir, framework_dir, b
     chains = dict((n, int(l)) for n, l in re.findall(
         r'Chain Partition descriptor:\s+Partition Name:\s+(\S+)\s+Rollback Index Location:\s+(\d+)', stock))
     want = {n: loc for n, (loc, _) in CHAINS.items()}
+    chains_keys = dict(CHAINS)
     devchains = prof['vbmeta']['vbmeta']['chains']
     dev = {c['partition']: c['rollback_location'] for c in devchains}
     devkeys = {c['partition']: (c['key'] or {}).get('name') for c in devchains}
@@ -345,10 +351,12 @@ def _build(out, prof, slot, rb, verity, lenovo_dir, vendor_dir, framework_dir, b
         raise SourceError(f'链式布局不对：联想包 {chains}，设备 {dev}，预期 {want}')
     if prof['testkey'] == 'trusted':
         # recovery is never written: after a first flash over stock 495 it is still Lenovo's (checked in step 2)
-        want_keys = {n: f'testkey_{k}' for n, (_, k) in CHAINS.items() if n != 'recovery'}
-        if {n: devkeys.get(n) for n in want_keys} != want_keys:
-            raise SourceError(f'设备链上的公钥不是预期的测试密钥：{devkeys}')
-        res['checks'].append(f'链式布局 {want}、boot 和 vbmeta_system 链的测试密钥（联想包、设备一致）')
+        vs_dev = devkeys.get('vbmeta_system')
+        if devkeys.get('boot') != 'testkey_rsa4096' or vs_dev not in VS_KEYS:
+            raise SourceError(f'设备链上的公钥不是预期的测试密钥（boot 要 testkey_rsa4096，vbmeta_system 要 '
+                              f'testkey_rsa2048 或 testkey_rsa4096）：{devkeys}')
+        chains_keys['vbmeta_system'] = (CHAINS['vbmeta_system'][0], VS_KEYS[vs_dev])
+        res['checks'].append(f'链式布局 {want}、boot 链 testkey_rsa4096、vbmeta_system 链 {vs_dev}（联想包、设备一致）')
     else:
         # stock Lenovo ABL (495, 519, ...): every chain is Lenovo's key; boot and vbmeta_system are rebuilt, recovery is chained to its key
         if any(devkeys.values()):
@@ -424,11 +432,13 @@ def _build(out, prof, slot, rb, verity, lenovo_dir, vendor_dir, framework_dir, b
         raise SourceError('设备 pvmfw 的摘要和设备 vbmeta_system 里记录的不一致')
     res['checks'].append('pvmfw 用设备上的（摘要和设备 vbmeta_system 一致）')
     pk = {}
-    for k, path in (('rsa4096', K4096), ('rsa2048', K2048)):
+    for k, (path, _) in KEYFILES.items():
         pk[k] = os.path.join(work, f'pk_{k}.bin')
         avbtool('extract_public_key', '--key', path, '--output', pk[k])
     vs = os.path.join(out, 'vbmeta_system.img')
-    cmd = ['make_vbmeta_image', '--output', vs, '--key', K2048, '--algorithm', 'SHA256_RSA2048',
+    vs_path, vs_alg = KEYFILES[chains_keys['vbmeta_system'][1]]
+    res['vbmeta_system_key'] = 'testkey_' + chains_keys['vbmeta_system'][1]
+    cmd = ['make_vbmeta_image', '--output', vs, '--key', vs_path, '--algorithm', vs_alg,
            '--rollback_index', rb[2], '--padding_size', VBMETA_PAD]
     for n in SYSTEM_TREE:
         cmd += ['--include_descriptors_from_image', os.path.join(out, f'{n}.img')]
@@ -440,7 +450,7 @@ def _build(out, prof, slot, rb, verity, lenovo_dir, vendor_dir, framework_dir, b
     cmd = ['make_vbmeta_image', '--output', vb, '--key', K4096, '--algorithm', 'SHA256_RSA4096',
            '--rollback_index', rb[0], '--flags', 0 if verity else 1, '--padding_size', VBMETA_PAD]
     pk['recovery'] = rec_key
-    for n, (loc, key) in CHAINS.items():
+    for n, (loc, key) in chains_keys.items():
         cmd += ['--chain_partition', f'{n}:{loc}:{pk["recovery" if n == "recovery" else key]}']
     for n in VBMETA_HASH + VBMETA_TREE:
         cmd += ['--include_descriptors_from_image', os.path.join(out, f'{n}.img')]
@@ -465,7 +475,7 @@ def _build(out, prof, slot, rb, verity, lenovo_dir, vendor_dir, framework_dir, b
     if f'Public key (sha1):        {TESTKEY4096_SHA1}' not in top:
         raise SourceError('vbmeta 内嵌的公钥不是 testkey_rsa4096')
     cmd = ['verify_image', '--image', os.path.join(vdir, 'vbmeta.img'), '--follow_chain_partitions']
-    for n, (loc, key) in CHAINS.items():
+    for n, (loc, key) in chains_keys.items():
         cmd += ['--expected_chain_partition', f'{n}:{loc}:{pk["recovery" if n == "recovery" else key]}']
     v = avbtool(*cmd)
     bad = [l for l in v.splitlines() if 'ERROR' in l or 'mismatch' in l.lower()]

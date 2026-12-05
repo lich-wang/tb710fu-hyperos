@@ -139,8 +139,8 @@ python3 tools/tb710fu.py bootchain --no-verity  # 备用：flags=1，关掉 dm-v
 | boot、init_boot、dtbo | 联想原厂，原样。boot 的回滚索引和设备不同时，才按设备的值重签 |
 | vendor_boot | 联想原厂。解开 v4 vendor boot，在 ramdisk 的 `first_stage_ramdisk/fstab.qcom` 里给 7 个逻辑分区各加一条 erofs 条目；用同样的头部参数重新打包；用原来的 salt 和属性重加 hash footer |
 | vendor、odm、vendor_dlkm、system_dlkm、system、system_ext、product | 加 dm-verity hashtree footer（sha256，不带 FEC），分区大小取能放下的最小值 |
-| vbmeta | testkey_rsa4096。链式布局照抄联想原厂，并核对和设备一致：boot（位置 3，rsa4096）、recovery（位置 1，rsa4096）、vbmeta_system（位置 2，rsa2048）；另含 init_boot、dtbo、vendor_boot 的 hash 描述和 vendor 侧四个分区的 hashtree 描述 |
-| vbmeta_system | testkey_rsa2048。system、system_ext、product 的 hashtree 描述，加上**设备自己的 pvmfw** 的描述（从备份取，并核对和设备当前 vbmeta_system 里记录的一致） |
+| vbmeta | testkey_rsa4096。链式布局照抄联想原厂，并核对和设备一致：boot（位置 3，rsa4096）、recovery（位置 1，rsa4096）、vbmeta_system（位置 2，rsa2048，或跟平板链上一样用 rsa4096）；另含 init_boot、dtbo、vendor_boot 的 hash 描述和 vendor 侧四个分区的 hashtree 描述 |
+| vbmeta_system | testkey_rsa2048（平板 vbmeta 链到它的公钥是 testkey_rsa4096 时用 4096，例如被别的工具重签过的链，#127）。system、system_ext、product 的 hashtree 描述，加上**设备自己的 pvmfw** 的描述（从备份取，并核对和设备当前 vbmeta_system 里记录的一致） |
 
 - **不写的分区**：recovery、pvmfw 不写，保留设备上的（检查 recovery 是用 testkey_rsa4096 签的）。
 - **回滚索引**：vbmeta 0、vbmeta_system 1783209600、boot 1736035200，都等于设备档案里的当前值，不抬高。联想 414 包自己的 vbmeta_system 是 1772668800，比设备低，所以必须重签。

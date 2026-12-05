@@ -110,18 +110,47 @@ def check_item_names(d, items):
 
 
 def _open_dir(d):
-    """File descriptor of backup directory d: later opens / unlinks are relative to it, so replacing d between
-    the check and the action cannot redirect them."""
-    try:
-        # resolve once (a backup folder may legitimately be a symlink), then pin that directory
-        return os.open(os.path.realpath(d), os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0))
-    except OSError as e:
-        raise SourceError(f'打不开备份目录 {d}：{e}')
+    """Backup directory d, pinned for the later opens / unlinks: a file descriptor where the platform can open files
+    relative to one (POSIX), so replacing d between the check and the action cannot redirect them. Windows native
+    Python has neither O_DIRECTORY nor dir_fd (#127): there it is the resolved path, and every name is checked not
+    to be a link before it is opened."""
+    real = os.path.realpath(d)       # resolve once (a backup folder may legitimately be a symlink)
+    if hasattr(os, 'O_DIRECTORY') and os.open in os.supports_dir_fd:
+        try:
+            return os.open(real, os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0))
+        except OSError as e:
+            raise SourceError(f'打不开备份目录 {d}：{e}')
+    if not os.path.isdir(real):
+        raise SourceError(f'打不开备份目录 {d}：不是目录')
+    return real
+
+
+def _dir_open(dfd, name):
+    """os.open(name) inside the directory from _open_dir, never following a link."""
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+    if isinstance(dfd, int):
+        return os.open(name, flags, dir_fd=dfd)
+    path = os.path.join(dfd, name)
+    if os.path.islink(path):
+        raise OSError(f'{path} 是链接')
+    return os.open(path, flags)
+
+
+def _dir_unlink(dfd, name):
+    if isinstance(dfd, int):
+        os.unlink(name, dir_fd=dfd)
+    else:
+        os.unlink(os.path.join(dfd, name))
+
+
+def _dir_close(dfd):
+    if isinstance(dfd, int):
+        os.close(dfd)
 
 
 def _item_ok(dfd, name, v, hashes):
     try:
-        fd = os.open(name, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0), dir_fd=dfd)
+        fd = _dir_open(dfd, name)
     except OSError:
         return False
     with os.fdopen(fd, 'rb') as f:
@@ -138,7 +167,7 @@ def _item_ok(dfd, name, v, hashes):
 
 def verify_items(d, items, hashes=True, remove_bad=False):
     """Names of recorded files that are missing, have the wrong size or (hashes=True) the wrong sha256.
-    remove_bad=True also deletes those files (through the same directory descriptor)."""
+    remove_bad=True also deletes those files (through the same pinned directory)."""
     check_item_names(d, items)
     dfd = _open_dir(d)
     try:
@@ -146,12 +175,12 @@ def verify_items(d, items, hashes=True, remove_bad=False):
         if remove_bad:
             for name in bad:
                 try:
-                    os.unlink(name, dir_fd=dfd)
+                    _dir_unlink(dfd, name)
                 except FileNotFoundError:
                     pass
         return bad
     finally:
-        os.close(dfd)
+        _dir_close(dfd)
 
 
 def _private_dir(path):
