@@ -19,12 +19,12 @@ cd "$here"
 "$cc" --target=aarch64-linux-android34 -O2 -Wall -Wextra -Werror \
     -ffile-prefix-map="$here"=. -fno-ident -Wl,--build-id=none -Wl,-z,max-page-size=4096 -s \
     -o mtdstub.new mtdstub.c -lbinder_ndk -ldl
-mv mtdstub.new mtdstub
-got=$( (shasum -a 256 mtdstub 2>/dev/null || sha256sum mtdstub) | cut -d' ' -f1)
+# Check the new binary before it replaces the checked-in one: a mismatch keeps mtdstub and leaves mtdstub.new.
+got=$( (shasum -a 256 mtdstub.new 2>/dev/null || sha256sum mtdstub.new) | cut -d' ' -f1)
 want=$(cut -d' ' -f1 mtdstub.sha256)
-if [ "$got" = "$want" ]; then
-    echo "mtdstub $got: matches mtdstub.sha256"
-else
-    echo "mtdstub $got: differs from mtdstub.sha256 ($want)" >&2
+if [ "$got" != "$want" ]; then
+    echo "mtdstub.new $got: differs from mtdstub.sha256 ($want); mtdstub kept" >&2
     exit 1
 fi
+mv mtdstub.new mtdstub
+echo "mtdstub $got: matches mtdstub.sha256"
