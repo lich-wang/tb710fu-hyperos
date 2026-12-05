@@ -1,6 +1,6 @@
-"""abl: the AOSP-capable Lenovo ABL that replaces the stock ZUXOS ABL (1.5.04.495, 1.5.04.519, ...).
+"""abl: the AOSP-capable Lenovo ABL that replaces the stock ZUXOS ABL (1.5.04.495, 1.5.04.519, 2.5.02.089, ...).
 
-Lenovo's stock ZUXOS ABLs (1.5.04.495, 1.5.04.519 and the older one an OTA leaves in the other slot) carry the AOSP test key only as a second copy: the key it verifies vbmeta
+Lenovo's stock ZUXOS ABLs (1.5.04.495, 1.5.04.519, 2.5.02.089 and the older one an OTA leaves in the other slot) carry the AOSP test key only as a second copy: the key it verifies vbmeta
 with is Lenovo's own (the same evidence as the Y700 Gen 4 OEM ABL, which rejects test-key vbmeta while it holds
 such a copy). A test-key boot chain therefore also needs the ABL of CN ZUI 17.0.04.279, which holds only the test
 key. The "495 no-unlock supplement" writes exactly that ABL, and the reference tablet has run it for months.
@@ -35,6 +35,7 @@ PINNED = {
 OEM_EFFECTIVE = {
     '8787d92eb449c1f619807ee73f54eee120607ed539575b8a26a8378ee282a93e': 'ZUXOS 1.5.04.495（联想官方原厂）',
     'b48946cec1b4ce819b8bcf6606e7b9c8aba7d7299c30bc93328e48397579b628': 'ZUXOS 1.5.04.519（联想官方原厂）',
+    '1b6cabbf97dbcd6d7fd0511e366290846b8cbc8a1661f46aeb529273e346aa8e': 'ZUXOS 2.5.02.089（联想官方原厂，Android 17）',
     # the older stock ABL an A/B OTA to 495 / 519 leaves in the other slot (installer #147, #86 here)
     'e0e7b6bdfbc2dedeeebae262e84cd909b8bf126def8cfd9ec1983c6a5d11e9aa': '联想官方原厂（OTA 前的旧版本）',
 }
@@ -141,6 +142,6 @@ def report(path, info):
     print(f'  {info["bytes"]} 字节，sha256 {info["sha256"]}')
     print(f'  {info["source"]}；内置根公钥 {", ".join(k["name"] or k["sha1"] for k in info["keys"])}；'
           f'签名证书 {", ".join(info["signer"]) or "?"}')
-    print('\n✅ 刷机包会在设备 abl 是联想原厂的（495、519 等）时把当前槽 abl 换成它')
+    print('\n✅ 刷机包会在设备 abl 是联想原厂的（495、519、2.5.02.089 等）时把当前槽 abl 换成它')
     return True
 
