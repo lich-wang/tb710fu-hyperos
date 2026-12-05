@@ -3,8 +3,8 @@
 Every change and its reason is listed in docs/porting.md ("框架侧"). In short:
   system      media.settings.xml commented out (the Lenovo vendor has no media_profiles_vendor.xml: zygote aborts);
               product/pangu/system and mi_ext's system permission file moved in (Xiaomi's vendor overlays them at
-              boot, the Lenovo vendor does not); Lenovo Tab Pen Plus and magnetic cover (hall_irq) key layouts; tb710fu.rc (stylus, double tap
-              to wake and touch sampling switches wired to the Lenovo touch driver's /proc nodes)
+              boot, the Lenovo vendor does not); Lenovo Tab Pen Plus and magnetic cover (hall_irq) key layouts
+              (double tap to wake goes through the vendor touchstub, #119)
   system_ext  unchanged (the image is copied)
   product     mi_ext/product merged in (same reason as pangu); build.prop: 4 KiB pages, no lcd_density,
               Xiaomi Pad 8 identity taken from the yupei odm (the Lenovo odm would otherwise make the device
@@ -17,7 +17,7 @@ Files keep the uid/gid/mode/SELinux label of the official images; added files ta
 Output: work/build/framework/<version>[-nofind][-debug]/{system,system_ext,product}.img + framework.json.
 Needs erofs-utils (fsck.erofs, mkfs.erofs), and for the camera fix Java, apktool, zipalign and apksigner.
 """
-import errno, glob, json, os, shutil, stat, subprocess, sys, tarfile, time, uuid
+import errno, glob, json, os, re, shutil, stat, subprocess, sys, tarfile, time, uuid
 
 from pathlib import Path
 from xml.dom import minidom
@@ -39,35 +39,6 @@ MTIME = 1230768000
 # Xiaomi Pad 8 identity as the yupei odm reports it (odm/etc/build.prop of OS4.0.5.0.XPZCNXM)
 YUPEI_ID = {'brand': 'Xiaomi', 'device': 'yupei', 'manufacturer': 'Xiaomi', 'model': '25097RP43C',
             'name': 'yupei', 'marketname': 'Xiaomi Pad 8', 'cert': '25097RP43C'}
-
-TB710FU_RC = """# TB710FU: Xiaomi settings -> Lenovo touch driver switches (docs/porting.md)
-on property:sys.boot_completed=1
-    chown system system /proc/gesture_control
-    chmod 0664 /proc/gesture_control
-    chown system system /proc/support_pen
-    chmod 0664 /proc/support_pen
-    chown system system /proc/game_mode
-    chmod 0664 /proc/game_mode
-    chown system system /proc/game_edge
-    chmod 0664 /proc/game_edge
-
-on property:persist.sys.gesture_wakeup=2
-    write /proc/gesture_control 1
-on property:persist.sys.gesture_wakeup=0
-    write /proc/gesture_control 0
-
-on property:persist.sys.stylus.enable=1
-    write /proc/support_pen 1
-on property:persist.sys.stylus.enable=0
-    write /proc/support_pen 0
-
-on property:persist.sys.high_touch_sampling_rate.enable=1
-    write /proc/game_mode 4
-    write /proc/game_edge 4
-on property:persist.sys.high_touch_sampling_rate.enable=0
-    write /proc/game_mode 5
-    write /proc/game_edge 0
-"""
 
 DEBUG_RC = """# TB710FU debug build: keep adb in the USB configuration
 on property:sys.boot_completed=1 && property:sys.usb.config=mtp
@@ -265,6 +236,36 @@ def use_lenovo_pen_hid(system, product):
     return None
 
 
+FACE_ARRAYS = ('support_face_unlock_region_global', 'support_face_unlock_region_dom')
+FACE_BOOLS = ('support_multi_face_input', 'support_multi_face_input_global', 'support_tee_face_unlock')
+
+
+def disable_face_unlock(path):
+    """Xiaomi Settings shows face unlock when the current region is in support_face_unlock_region_* (MiuiFaceManager.
+    isHardwareDetected -> isFaceFeatureSupport). The Lenovo vendor has no Xiaomi face service, so the entry crashes
+    (#118). Empty both region lists and turn the face flags off; returns what changed, or the reason for skipping."""
+    s = open(path, encoding='utf-8', errors='surrogateescape').read()
+    done = []
+    for name in FACE_ARRAYS:
+        pat = re.compile(r'(<string-array name="%s">)(.*?)(</string-array>)' % re.escape(name), re.S)
+        found = pat.findall(s)
+        if len(found) != 1:
+            return f'跳过：{name} 不是唯一一处'
+        if found[0][1].strip():
+            s = pat.sub(lambda m: m.group(1) + '\n    ' + m.group(3), s)
+            done.append(name)
+    for name in FACE_BOOLS:
+        pat = re.compile(r'<bool name="%s">(true|false)</bool>' % re.escape(name))
+        found = pat.findall(s)
+        if len(found) > 1:
+            return f'跳过：{name} 有多处'
+        if found == ['true']:
+            s = pat.sub(f'<bool name="{name}">false</bool>', s)
+            done.append(name)
+    open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s)
+    return '已关闭：' + '、'.join(done) if done else '已经是关闭的'
+
+
 def system_prop(lines, debug):
     out = []
     for l in lines:
@@ -356,10 +357,6 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False):
         shutil.copyfile(os.path.join(REPO, 'hyperos', 'keylayout', name), os.path.join(S.root, kl))
         S.add(kl, meta['system']['system/usr/keylayout/Generic.kl'], 0o100644)
         changes['system'].append(kl)
-    rc = 'system/etc/init/tb710fu.rc'
-    open(os.path.join(S.root, rc), 'w').write(TB710FU_RC)
-    S.add(rc, meta['system']['system/etc/init/apexd.rc'], 0o100644)
-    changes['system'].append(rc)
     if debug:
         rc2 = 'system/etc/init/tb710fu_adb.rc'
         open(os.path.join(S.root, rc2), 'w').write(DEBUG_RC)
@@ -421,6 +418,10 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False):
     edit_lines(os.path.join(P.root, 'etc', 'build.prop'),
                lambda ls: product_prop(ls, miext_prop.splitlines(), keep_finddevice, debug))
     changes['product'].append('build.prop：4K 页、去掉 lcd_density、小米平板 8 身份、手写笔、skiagl')
+    df = os.path.join(P.root, 'etc', 'device_features', 'yupei.xml')
+    if not os.path.isfile(df):
+        raise SourceError('product 里没有 etc/device_features/yupei.xml：这个小米版本没核对过')
+    changes['product'].append('device_features/yupei.xml：人脸解锁（' + disable_face_unlock(df) + '，#118）')
     for ov in OVERLAYS:
         src = os.path.join(WORK, 'overlay', ov)
         if os.path.exists(src):
