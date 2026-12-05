@@ -19,12 +19,12 @@ cd "$here"
 "$cc" --target=aarch64-linux-android34 -O2 -Wall -Wextra -Werror \
     -ffile-prefix-map="$here"=. -fno-ident -Wl,--build-id=none -Wl,-z,max-page-size=4096 -s \
     -o touchstub.new touchstub.c -lbinder_ndk -ldl
-mv touchstub.new touchstub
-got=$( (shasum -a 256 touchstub 2>/dev/null || sha256sum touchstub) | cut -d' ' -f1)
+# Check the new binary before it replaces the checked-in one: a mismatch keeps touchstub and leaves touchstub.new.
+got=$( (shasum -a 256 touchstub.new 2>/dev/null || sha256sum touchstub.new) | cut -d' ' -f1)
 want=$(cut -d' ' -f1 touchstub.sha256)
-if [ "$got" = "$want" ]; then
-    echo "touchstub $got: matches touchstub.sha256"
-else
-    echo "touchstub $got: differs from touchstub.sha256 ($want)" >&2
+if [ "$got" != "$want" ]; then
+    echo "touchstub.new $got: differs from touchstub.sha256 ($want); touchstub kept" >&2
     exit 1
 fi
+mv touchstub.new touchstub
+echo "touchstub $got: matches touchstub.sha256"
