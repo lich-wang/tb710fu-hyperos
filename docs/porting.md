@@ -109,8 +109,9 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
   - 查找设备（#89）：小米的 `com.xiaomi.finddevice` 在类初始化里每秒找一次 `vendor.xiaomi.hardware.aidl.mtdservice.IMTService/default`
     （找不到再找 HIDL 版），找不到就一直等：碰到它的线程全部卡住（推测是 ANR 的来源），日志里每秒刷 SELinux 拒绝。小米的 `/odm/bin/mtd`
     依赖小米 TEE 里的 TA，联想固件上没有，搬过来也用不了。vendor 步骤加一个空的 IMTService（`tools/mtdstub/`，只链接 `libbinder_ndk`）：
-    每个调用立即返回空字符串、-1、false、空数组或空结果，不保存任何东西、不编造设备身份。查找设备拿到空 FID 后判定没有 TEE 凭据，
-    改用小米服务器发的软件凭据（它给没有 TEE 的设备准备的路径）。不能抛 service-specific 异常：查找设备只捕获 `RemoteException`，会崩溃。
+    每个调用立即返回空字符串、-1、false、空数组或空结果，不保存任何东西、不编造设备身份。按反编译，查找设备拿到空 FID 后会判定没有 TEE 凭据，
+    改用小米服务器发的软件凭据（它给没有 TEE 的设备准备的路径）；**这条路径还没有真机验证**，真机只验证了服务注册、mtdservice 拒绝消失、
+    查找设备页面能正常进出、没有 ANR，在查找设备里真正开启还没试过。不能抛 service-specific 异常：查找设备只捕获 `RemoteException`，会崩溃。
     加进去的：`bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-stub`（仓库里编好的二进制，sha256 见 `tools/mtdstub/mtdstub.sha256`，NDK 30.0.16248370 下
     `tools/mtdstub/build.sh` 用 NDK 重新编译应得到同一个文件）、`etc/init/…-stub.rc`（`class hal`，`user nobody`）、VINTF 片段（V1，
     vendor 进程注册 VINTF 服务必须声明）、`vendor_file_contexts`/`vendor_service_contexts` 各一行、`vendor_sepolicy.cil` 里自己的域
