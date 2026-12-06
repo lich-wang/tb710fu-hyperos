@@ -4,7 +4,9 @@
                /etc/fstab.qcom (the Xiaomi system, system_ext and product are EROFS); avb= flags are kept.
                Matching Lenovo configurations also get the pen action (#87), the yupei refresh switch (#97)
                an empty IMTService for Find Device (#89, tools/mtdstub/) and an ITouchFeature that passes
-               Xiaomi's double tap to wake switch to the Lenovo touch driver (#119, tools/touchstub/).
+               Xiaomi's double tap to wake switch to the Lenovo touch driver (#119, tools/touchstub/);
+               the backlight-to-nits map from the Lenovo product as a static overlay, which the Xiaomi automatic
+               brightness ramp needs (#134, tb/brightness.py; Java, apktool, zipalign, apksigner).
   odm, vendor_dlkm, system_dlkm   Lenovo stock, unchanged
 
 Output: work/build/vendor/<Lenovo source>/<name>.img, plain filesystems with the AVB footer and hashtree removed
@@ -17,7 +19,7 @@ Every other file keeps its content and metadata.
 """
 import glob, hashlib, json, os, re, shutil, struct, subprocess, tempfile, time
 
-from . import avb, layout, lenovo
+from . import avb, brightness, layout, lenovo
 from .backup import file_sha256
 from .sources import WORK, SourceError
 
@@ -521,8 +523,9 @@ def normalize_ext4(img):
     return changed
 
 
-def edit_vendor(src, dest):
-    """Add EROFS fstab entries and apply matching pen and refresh configurations."""
+def edit_vendor(src, dest, product=None):
+    """Add EROFS fstab entries and apply matching pen and refresh configurations; product = the Lenovo product image
+    the brightness map is read from (#134)."""
     strip_footer(src, dest)
     e2fsck, resize = e2tool('e2fsck'), e2tool('resize2fs')
     with open(dest, 'r+b') as f:                    # room to unshare the deduplicated blocks
@@ -542,6 +545,7 @@ def edit_vendor(src, dest):
     refresh_status = apply_refresh_switch(dest)
     mtd_status = apply_stub(dest, MTD)
     touch_status = apply_stub(dest, TOUCH)
+    brightness_status = brightness.apply(dest, product) if product else '跳过：没给联想 product'
     if not fsck_clean(dest):
         raise SourceError('vendor: 改完后 e2fsck 检查不干净')
     run(resize, '-M', dest)
@@ -549,7 +553,8 @@ def edit_vendor(src, dest):
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
     return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'refresh_switch': refresh_status,
-            'mtd_stub': mtd_status, 'touch_stub': touch_status, 'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
+            'mtd_stub': mtd_status, 'touch_stub': touch_status, 'brightness_map': brightness_status,
+            'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
             'after_sha256': hashlib.sha256(new.encode()).hexdigest()}
 
 
@@ -613,7 +618,8 @@ def _build(lenovo_dir, info, out):
         print(f'  {n}：原样（去掉 AVB footer）', flush=True)
         strip_footer(src, os.path.join(out, f'{n}.img'))
     print('  vendor：fstab 加 erofs …', flush=True)
-    change = edit_vendor(os.path.join(lenovo_dir, 'vendor.img'), os.path.join(out, 'vendor.img'))
+    change = edit_vendor(os.path.join(lenovo_dir, 'vendor.img'), os.path.join(out, 'vendor.img'),
+                         os.path.join(lenovo_dir, 'product.img'))
     res['changes'] = {'vendor': [change]}
     for n in ('vendor',) + PASS:
         p = os.path.join(out, f'{n}.img')
@@ -640,5 +646,7 @@ def report(out, res):
             print(f'vendor 查找设备空 IMTService：{c["mtd_stub"]}')
         if 'touch_stub' in c:
             print(f'vendor 双击亮屏 ITouchFeature：{c["touch_stub"]}')
+        if 'brightness_map' in c:
+            print(f'vendor 亮度映射 overlay：{c["brightness_map"]}')
     print(f'\n✅ {out}')
     return True

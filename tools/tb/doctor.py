@@ -143,7 +143,8 @@ def check_computer(r):
 
 
 def check_camera_tools(r):
-    """framework patches Xiaomi Camera (front camera on the Lenovo HAL, #48): Java, apktool, zipalign, apksigner."""
+    """framework patches Xiaomi Camera (front camera on the Lenovo HAL, #48) and vendor builds the brightness map
+    overlay (#134): Java, apktool, zipalign, apksigner."""
     hints = {
         'java': install_hint('openjdk', 'default-jre-headless'),
         'apktool': install_hint('apktool', 'apktool'),
@@ -153,9 +154,9 @@ def check_camera_tools(r):
     for n in ('java', 'apktool', 'zipalign', 'apksigner'):
         p = miuicamera.find(n)
         if p:
-            r.ok(f'{n}（{p}，小米相机前摄修复）')
+            r.ok(f'{n}（{p}，小米相机前摄修复、亮度映射 overlay）')
         else:
-            r.fail(f'没有 {n}（framework 给小米相机打前摄补丁要用）', hints[n])
+            r.fail(f'没有 {n}（framework 给小米相机打前摄补丁、vendor 生成亮度映射 overlay 要用）', hints[n])
 
 
 def check_aosp(r):
