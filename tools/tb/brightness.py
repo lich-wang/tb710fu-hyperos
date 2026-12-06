@@ -65,71 +65,74 @@ def defines_arrays(apk_bytes):
 
 # ---------------------------------------------------------------- reading a partition image
 
-def list_files(img, top, depth=2):
-    """Regular files under top (relative names, up to depth levels) in an ext4 or EROFS image."""
+def overlay_apks(img, work, top='/overlay', depth=2):
+    """[(path, bytes)] of the APKs under top (up to depth folder levels) in an ext4 or EROFS image. EROFS is read with
+    fsck.erofs --extract (whole image, like framework does): dump.erofs --cat needs erofs-utils 1.8.5, doctor asks 1.7."""
     with open(img, 'rb') as f:
         fs, _ = layout.fs_type(f.read(4096))
-    out = []
-
-    def walk(path, level):
-        for name, is_dir in _ls(img, fs, path):
-            sub = f'{path}/{name}'
-            if is_dir:
-                if level < depth:
-                    walk(sub, level + 1)
-            else:
-                out.append(sub)
-    walk(top, 1)
-    return fs, out
-
-
-def _ls(img, fs, path):
-    from . import vendor
     if fs == 'ext4':
-        text = vendor.debugfs(img, f'ls -p {path}', missing_ok=path)
-        if text is None:
-            return []
-        items = []
-        for line in text.splitlines():
-            parts = line.split('/')
-            if len(parts) >= 7 and parts[5] not in ('', '.', '..'):
-                mode = int(parts[2], 8)
-                if (mode & 0o170000) in (0o040000, 0o100000):
-                    items.append((parts[5], mode & 0o170000 == 0o040000))
-        return items
-    if fs == 'erofs':
-        p = subprocess.run([_erofs_tool('dump.erofs'), '--ls', f'--path={path}', img], capture_output=True, text=True,
-                           errors='replace')
+        return [(p, _read_ext4(img, p)) for p in _walk_ext4(img, top, depth)]
+    if fs != 'erofs':
+        raise SourceError(f'{img}: 认不出文件系统')
+    tool = shutil.which('fsck.erofs')
+    if not tool:
+        raise SourceError('找不到 fsck.erofs：要 erofs-utils（macOS: brew install erofs-utils；Linux: apt install erofs-utils）')
+    dest = os.path.join(work, 'extract')
+    shutil.rmtree(dest, ignore_errors=True)
+    try:
+        p = subprocess.run([tool, f'--extract={dest}', img], capture_output=True, text=True, errors='replace')
         if p.returncode:
-            return []
-        items, listing = [], False
-        for line in p.stdout.splitlines():
-            if line.strip().startswith('NID') or line.strip() == 'FILENAME':
-                listing = True
-                continue
-            m = re.fullmatch(r'\s*\d+\s+(\d+)\s+(.+)', line)
-            if listing and m and m.group(2) not in ('.', '..'):
-                if m.group(1) in ('1', '2'):              # EROFS_FT_REG_FILE, EROFS_FT_DIR
-                    items.append((m.group(2), m.group(1) == '2'))
-        return items
-    raise SourceError(f'{img}: 认不出文件系统')
+            raise SourceError(f'fsck.erofs 解包 {img} 失败：{(p.stdout + p.stderr)[-400:]}')
+        out, root = [], os.path.join(dest, top.strip('/'))
+        for r, dirs, files in os.walk(root):
+            rel = os.path.relpath(r, root)
+            if rel != '.' and rel.count(os.sep) + 1 >= depth:
+                dirs[:] = []
+            for n in sorted(files):
+                full = os.path.join(r, n)
+                if n.endswith('.apk') and os.path.isfile(full) and not os.path.islink(full):
+                    with open(full, 'rb') as f:
+                        out.append(('/' + os.path.relpath(full, dest).replace(os.sep, '/'), f.read()))
+        return sorted(out)
+    finally:
+        shutil.rmtree(dest, ignore_errors=True)
 
 
-def read_file(img, fs, path):
+def _walk_ext4(img, path, depth, level=1):
     from . import vendor
-    if fs == 'ext4':
-        return vendor.read_regular(img, path)
-    p = subprocess.run([_erofs_tool('dump.erofs'), '--cat', f'--path={path}', img], capture_output=True)
-    if p.returncode:
-        raise SourceError(f'dump.erofs 读 {path} 失败：{p.stderr.decode(errors="replace")[-300:]}')
-    return p.stdout
+    text = vendor.debugfs(img, f'ls -p {path}', missing_ok=path)
+    out = []
+    for line in (text or '').splitlines():
+        parts = line.split('/')
+        if len(parts) < 7 or parts[5] in ('', '.', '..'):
+            continue
+        kind, sub = int(parts[2], 8) & 0o170000, f'{path}/{parts[5]}'
+        if kind == 0o040000 and level < depth:
+            out += _walk_ext4(img, sub, depth, level + 1)
+        elif kind == 0o100000 and sub.endswith('.apk'):
+            out.append(sub)
+    return sorted(out)
 
 
-def _erofs_tool(name):
-    p = shutil.which(name)
-    if not p:
-        raise SourceError(f'找不到 {name}：要 erofs-utils（macOS: brew install erofs-utils；Linux: apt install erofs-utils）')
-    return p
+def _read_ext4(img, path):
+    from . import vendor
+    return vendor.read_regular(img, path)
+
+
+def decode_arrays(path, data, work):
+    """parse_arrays() of one APK (decoded with apktool when the cheap filter matches), None when it does not set both."""
+    if not defines_arrays(data):
+        return None
+    t = miuicamera.tools()
+    apk, dec = os.path.join(work, 'probe.apk'), os.path.join(work, 'probe')
+    with open(apk, 'wb') as f:
+        f.write(data)
+    try:
+        miuicamera.run([t['apktool'], 'd', '-f', '-s', '-o', dec, apk], f'apktool 解包 {path}')
+        return parse_arrays(dec)
+    finally:
+        shutil.rmtree(dec, ignore_errors=True)
+        os.remove(apk)
 
 
 # ---------------------------------------------------------------- the Lenovo arrays
@@ -166,8 +169,8 @@ def check_arrays(nits, backlight):
     if not all(NUMBER.fullmatch(v) for v in nits) or not all(re.fullmatch(r'\d+', v) for v in backlight):
         return '数组里有不是数字的项'
     n, b = [float(v) for v in nits], [int(v) for v in backlight]
-    if any(y < x for x, y in zip(n, n[1:])) or any(y < x for x, y in zip(b, b[1:])):
-        return '数组不是递增的'
+    if any(y <= x for x, y in zip(n, n[1:])) or any(y <= x for x, y in zip(b, b[1:])):
+        return '数组不是严格递增的（样条要求横坐标不重复）'
     if b[0] > 1 or b[-1] != 255:
         return f'背光范围是 {b[0]}–{b[-1]}，要从 0 或 1 开始、到 255 结束'
     return None
@@ -177,24 +180,12 @@ def lenovo_arrays(product_img, work):
     """(nits, backlight, source) from the Lenovo product image's overlays, or (None, None, reason)."""
     if not os.path.exists(product_img):
         return None, None, f'联想原厂组件里没有 {os.path.basename(product_img)}'
-    t = miuicamera.tools()
-    fs, files = list_files(product_img, '/overlay')
     hits = []
-    for path in sorted(f for f in files if f.endswith('.apk')):
-        data = read_file(product_img, fs, path)
-        if not defines_arrays(data):
-            continue
-        apk = os.path.join(work, 'lenovo.apk')
-        dec = os.path.join(work, 'lenovo')
-        with open(apk, 'wb') as f:
-            f.write(data)
-        miuicamera.run([t['apktool'], 'd', '-f', '-s', '-o', dec, apk], f'apktool 解包联想 {path}')
+    for path, data in overlay_apks(product_img, work):
         try:
-            got = parse_arrays(dec)
+            got = decode_arrays(path, data, work)
         except SourceError as e:
             return None, None, f'{path}：{e}'
-        finally:
-            shutil.rmtree(dec, ignore_errors=True)
         if got:
             hits.append((path, got))
     if not hits:
@@ -267,14 +258,19 @@ def apply(img, product_img):
         return '跳过：vendor 机型不匹配或不唯一'
     if vendor.debugfs(img, f'stat {VENDOR_APK}', missing_ok=VENDOR_APK) is not None:
         return f'跳过：已有 {VENDOR_APK}'
-    fs, files = list_files(img, '/overlay')
-    for path in files:
-        if path.endswith('.apk') and defines_arrays(read_file(img, fs, path)):
-            return f'跳过：vendor 的 {path} 已经给了亮度映射'
-    apks = sorted(f for f in files if f.endswith('.apk') and f.count('/') == 2)
+    apks = sorted(p for p in _walk_ext4(img, '/overlay', 1))
     if not apks:
         return '跳过：vendor 没有 /overlay'
     with tempfile.TemporaryDirectory() as work:
+        # a vendor overlay that already gives android a usable map wins; names alone (other targets, empty or
+        # unusable arrays) do not count
+        for path in _walk_ext4(img, '/overlay', 2):
+            try:
+                got = decode_arrays(path, _read_ext4(img, path), work)
+            except SourceError as e:
+                return f'跳过：vendor 的 {path} 按条件设了亮度映射（{e}）'
+            if got and check_arrays(*got) is None:
+                return f'跳过：vendor 的 {path} 已经给了亮度映射'
         nits, backlight, source = lenovo_arrays(product_img, work)
         if nits is None:
             return f'跳过：{source}'
