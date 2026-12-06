@@ -254,7 +254,7 @@ def tools():
         else:
             missing.append(n)
     if missing:
-        raise SourceError('小米相机前摄修复要 ' + '、'.join(missing) +
+        raise SourceError('小米相机前摄修复和亮度映射 overlay 要 ' + '、'.join(missing) +
                           '：JDK + apktool；zipalign / apksigner 在 Android SDK build-tools 里（见 docs/testing.md）')
     return found
 
