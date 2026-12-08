@@ -334,23 +334,31 @@ def apply(img, product_img):
     if not apks:
         return '跳过：vendor 没有 /overlay'
     with tempfile.TemporaryDirectory() as work:
-        # a vendor overlay that already gives android a valid MIUI 1..4095 map wins; unscaled 8-bit maps,
-        # other targets, or empty/unusable arrays do not count
-        max_vendor_pri = None
+        # check the highest-priority vendor overlay(s) that target android with both arrays: only skip when all
+        # top-priority overlays already give a valid MIUI 1..4095 map (a higher-priority 0..255 overlay wins at
+        # runtime over a lower-priority 1..4095 one, so we must override it with a higher priority instead of skipping)
+        vendor_hits = []
         for path in _walk_ext4(img, '/overlay', 2):
             try:
                 got = decode_arrays(path, _read_ext4(img, path), work)
             except QualifiedArraysError as e:
                 return f'跳过：vendor 的 {path} 按条件设了亮度映射（{e}）'
             if got:
-                if check_miui_arrays(got[0], got[1]) is None:
-                    return f'跳过：vendor 的 {path} 已经给了亮度映射'
-                if got[2] is not None:
-                    max_vendor_pri = got[2] if max_vendor_pri is None else max(max_vendor_pri, got[2])
+                vendor_hits.append((path, got[0], got[1], got[2]))
+        out_pri = DEFAULT_PRIORITY
+        if vendor_hits:
+            if any(h[3] is None for h in vendor_hits):
+                if all(check_miui_arrays(h[1], h[2]) is None for h in vendor_hits):
+                    return f'跳过：vendor 的 {"、".join(h[0] for h in vendor_hits)} 已经给了亮度映射'
+                return '跳过：vendor 已有亮度映射且 priority 无法比较：' + '、'.join(h[0] for h in vendor_hits)
+            max_pri = max(h[3] for h in vendor_hits)
+            top = [h for h in vendor_hits if h[3] == max_pri]
+            if all(check_miui_arrays(h[1], h[2]) is None for h in top):
+                return f'跳过：vendor 的 {"、".join(h[0] for h in top)} 已经给了亮度映射'
+            out_pri = max(DEFAULT_PRIORITY, max_pri + 1)
         nits, backlight, raw_bl, source, priority = lenovo_arrays(product_img, work)
         if nits is None:
             return f'跳过：{source}'
-        out_pri = DEFAULT_PRIORITY if max_vendor_pri is None else max(DEFAULT_PRIORITY, max_vendor_pri + 1)
         data = build_overlay(nits, backlight, work, priority=out_pri)
     # mode, owner and SELinux label of the overlays already in /vendor/overlay
     st = vendor.debugfs(img, f'stat {apks[0]}')
