@@ -131,12 +131,15 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     这块屏既没有带 `<screenBrightnessMap>` 的 `display_id_*.xml`，`config.xml` 的 `config_screenBrightnessNits` /
     `config_screenBrightnessBacklight` 也是空的，两个换算都返回 -1，速率成了 NaN；`MathUtils.max` 写的是 `a > b ? a : b`，
     和 NaN 比较为假，于是取下限 `1/4095`（`2.4420026E-4`）：背光每秒只变 1 级。手动亮度不走尼特曲线，所以正常。
-    联想原厂把这两个数组放在 product 的静态 overlay（495 是 `LgsiFrameworksOverlay.apk`，背光 0–255 对应 0–800 nits，16 个点），
-    换成小米 product 后就没了。vendor 步骤从这台平板的联想 product（`pull` 取出的 `product.img`）里找出给 `android` 设这两个数组的
-    overlay，只抄这两个数组，生成静态 overlay `overlay/TB710FUBrightnessOverlay.apk`（apktool 打包、固定时间戳不压缩、zipalign、
-    AOSP 测试密钥只签 v3，读回核对数组），放进 vendor，标签照 vendor 已有 overlay（`vendor_overlay_file`）。不按面板 ID 写死。
-    写入前核对：首点背光不大于 1、末点是 255、两数组等长递增（否则 `constrainNitsAndBacklightArrays()` 会让 system_server 抛异常）；
-    vendor 已有这两个数组、已有同名文件、联想 product 里找不到或多个 overlay 给的值不同，都跳过并说明原因。
+    联想原厂把这两个数组放在 product 的静态 overlay（495 是 `LgsiFrameworksOverlay.apk`，背光 0–255 对应 0–800 nits，16 个点；
+    2.5.02.089 有两个 overlay，取 `android:priority` 更高的 `TopazPrcFrameworksOverlay.apk`，priority=3000），
+    换成小米 product 后就没了。另外 MIUI 的 `BrightnessSynchronizer` 把背光整数域映射为 `1..4095`（0 对应 -1.0、`MIUI_BRIGHTNESS_ON=4095`），
+    直接沿用 0–255 会导致 `constrainNitsAndBacklightArrays()` 抛异常、无法开机。vendor 步骤从这台平板的联想 product（`pull` 取出的 `product.img`）
+    里找出给 `android` 设这两个数组的最高优先级 overlay，将 0–255 线性缩放到 `1–4095`，生成静态 overlay `overlay/TB710FUBrightnessOverlay.apk`
+    （apktool 打包、固定时间戳不压缩、zipalign、AOSP 测试密钥只签 v3，读回核对数组），放进 vendor，标签照 vendor 已有 overlay（`vendor_overlay_file`）。
+    不按面板 ID 写死。写入前核对：首点背光不大于 1、末点是 255 或 4095、两数组等长严格递增；
+    vendor 已有这两个数组、已有同名文件、联想 product 里找不到或同最高优先级多个 overlay 给的值不同，都跳过并说明原因。
+    已在 ZUXOS 2.5.02.089 真机验证（#136：`rate` 由 `2.4420026E-4` 恢复至 `0.13718079`）。
   - 做法是用 e2fsprogs 原地修改 ext4（先 `e2fsck -E unshare_blocks` 去掉 Android 的块去重，再用 debugfs 替换文件，保留权限、属主和 SELinux 标签，最后收缩）；
   - odm、vendor_dlkm、system_dlkm 原样；四个镜像都去掉了 AVB footer，由构建重签；
   - 用 CN 414 实测：3820 个条目里只有 fstab 不同，`e2fsck -fn` 干净，vendor 从 1.8 GB 变成 2.0 GB（拆开共用块后多出约 250 MB）；

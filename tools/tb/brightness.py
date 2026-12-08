@@ -11,8 +11,11 @@ The map comes either from a per-panel display configuration (etc/displayconfig/d
 the Xiaomi images nor the Lenovo vendor have one for this tablet's panel: Lenovo sets the two arrays in a static
 product overlay (LgsiFrameworksOverlay on ZUXOS 495), and the new super has the Xiaomi product instead.
 
-So the vendor step reads the two arrays from the tablet's own Lenovo product image, builds a static overlay with only
-these two arrays (target android, like Lenovo's) and adds it to /vendor/overlay. Nothing is tied to one panel id.
+So the vendor step reads the two arrays from the tablet's own Lenovo product image (picking the highest
+android:priority overlay when Lenovo ships more than one, as on ZUXOS 2.5.02.089), scales 8-bit 0..255 backlight
+values linearly to MIUI's 12-bit 1..4095 domain (BrightnessSynchronizer maps 0 to -1.0 and 1..4095 to 0..1; leaving
+255 gives raw max 0.062 < 1.0 and throws in constrainNitsAndBacklightArrays()), builds a static overlay with only these
+two arrays (target android, like Lenovo's) and adds it to /vendor/overlay. Nothing is tied to one panel id.
 Needs Java, apktool, zipalign and apksigner (the same tools as the Xiaomi Camera patch).
 """
 import io, os, re, shutil, subprocess, tempfile, zipfile
@@ -28,6 +31,12 @@ PACKAGE = 'org.tb710fu.overlay.brightness'
 ANDROID_NS = '{http://schemas.android.com/apk/res/android}'
 NUMBER = re.compile(r'\d+(\.\d+)?')
 ZIP_TIME = (2009, 1, 1, 0, 0, 0)
+MIUI_BACKLIGHT_MIN = 1
+MIUI_BACKLIGHT_MAX = 4095
+
+
+class QualifiedArraysError(SourceError):
+    """Raised when an overlay defines the brightness arrays inside a qualified res/ folder (e.g. values-night)."""
 
 MANIFEST = f'''<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{PACKAGE}">
@@ -138,12 +147,17 @@ def decode_arrays(path, data, work):
 # ---------------------------------------------------------------- the Lenovo arrays
 
 def parse_arrays(decoded):
-    """(nits, backlight) as literal strings from an apktool-decoded overlay; None when it does not set both in res/values
-    or targets another package. Raises when it sets them in a way this tool does not copy (qualified folders)."""
+    """(nits, backlight, priority) from an apktool-decoded overlay; None when it does not set both in res/values or
+    targets another package. Raises QualifiedArraysError when it sets them in qualified folders."""
     man = ET.parse(os.path.join(decoded, 'AndroidManifest.xml')).getroot()
     overlay = man.find('overlay')
     if overlay is None or overlay.get(ANDROID_NS + 'targetPackage') != 'android':
         return None
+    raw_pri = overlay.get(ANDROID_NS + 'priority')
+    try:
+        priority = int(raw_pri, 0) if raw_pri is not None else 0
+    except ValueError:
+        priority = 0
     found = {}
     res = os.path.join(decoded, 'res')
     for folder in sorted(os.listdir(res)) if os.path.isdir(res) else []:
@@ -154,11 +168,11 @@ def parse_arrays(decoded):
             name = el.get('name')
             if name in (NITS, BACKLIGHT) and el.tag in ('array', 'integer-array'):
                 if folder != 'values':
-                    raise SourceError(f'{name} 也在 res/{folder} 里（按条件生效），这里只会照抄默认值')
+                    raise QualifiedArraysError(f'{name} 也在 res/{folder} 里（按条件生效），这里只会照抄默认值')
                 found[name] = [(i.text or '').strip() for i in el.findall('item')]
     if set(found) != {NITS, BACKLIGHT}:
         return None
-    return found[NITS], found[BACKLIGHT]
+    return found[NITS], found[BACKLIGHT], priority
 
 
 def check_arrays(nits, backlight):
@@ -171,32 +185,53 @@ def check_arrays(nits, backlight):
     n, b = [float(v) for v in nits], [int(v) for v in backlight]
     if any(y <= x for x, y in zip(n, n[1:])) or any(y <= x for x, y in zip(b, b[1:])):
         return '数组不是严格递增的（样条要求横坐标不重复）'
-    if b[0] > 1 or b[-1] != 255:
-        return f'背光范围是 {b[0]}–{b[-1]}，要从 0 或 1 开始、到 255 结束'
+    if b[0] > 1 or b[-1] not in (255, MIUI_BACKLIGHT_MAX):
+        return f'背光范围是 {b[0]}–{b[-1]}，要从 0 或 1 开始、到 255 或 {MIUI_BACKLIGHT_MAX} 结束'
+    if b[-1] == MIUI_BACKLIGHT_MAX and b[0] == 0 and b[1] <= 1:
+        return '12-bit 背光前两点 0 和 1 夹紧到 1 后会重复'
     return None
 
 
+def scale_to_miui_12bit(backlight):
+    """Scale Lenovo's 0..255 backlight levels to MIUI's 1..4095 integer domain (MIUI_BRIGHTNESS_ON=4095)."""
+    b = [int(v) for v in backlight]
+    if b[-1] == 255:
+        lo = b[0]
+        span = 255 - lo
+        scaled = [MIUI_BACKLIGHT_MIN + round((x - lo) * (MIUI_BACKLIGHT_MAX - MIUI_BACKLIGHT_MIN) / span) for x in b]
+    else:
+        scaled = [max(MIUI_BACKLIGHT_MIN, x) for x in b]
+    if scaled[0] != MIUI_BACKLIGHT_MIN or scaled[-1] != MIUI_BACKLIGHT_MAX or any(y <= x for x, y in zip(scaled, scaled[1:])):
+        raise SourceError(f'背光缩放到 1–{MIUI_BACKLIGHT_MAX} 后不合法：{scaled}')
+    return [str(x) for x in scaled]
+
+
 def lenovo_arrays(product_img, work):
-    """(nits, backlight, source) from the Lenovo product image's overlays, or (None, None, reason)."""
+    """(nits, scaled_backlight, raw_backlight, source, priority) from the Lenovo product image's overlays, or
+    (None, None, None, reason, None)."""
     if not os.path.exists(product_img):
-        return None, None, f'联想原厂组件里没有 {os.path.basename(product_img)}'
+        return None, None, None, f'联想原厂组件里没有 {os.path.basename(product_img)}', None
     hits = []
     for path, data in overlay_apks(product_img, work):
         try:
             got = decode_arrays(path, data, work)
-        except SourceError as e:
-            return None, None, f'{path}：{e}'
+        except QualifiedArraysError as e:
+            return None, None, None, f'{path}：{e}', None
         if got:
-            hits.append((path, got))
+            nits, backlight, priority = got
+            hits.append((path, nits, backlight, priority))
     if not hits:
-        return None, None, f'联想 product 的 overlay 里没有 {NITS} / {BACKLIGHT}'
-    if len({(tuple(h[1][0]), tuple(h[1][1])) for h in hits}) != 1:
-        return None, None, '联想 product 有多个 overlay 给了不同的值：' + '、'.join(h[0] for h in hits)
-    nits, backlight = hits[0][1]
-    bad = check_arrays(nits, backlight)
+        return None, None, None, f'联想 product 的 overlay 里没有 {NITS} / {BACKLIGHT}', None
+    top = max(h[3] for h in hits)
+    best = [h for h in hits if h[3] == top]
+    if len({(tuple(h[1]), tuple(h[2])) for h in best}) != 1:
+        return (None, None, None,
+                f'联想 product 有多个同优先级（{top}）overlay 给了不同的值：' + '、'.join(h[0] for h in best), None)
+    source, nits, raw_backlight, priority = best[0]
+    bad = check_arrays(nits, raw_backlight)
     if bad:
-        return None, None, f'联想 {hits[0][0]} 的值不能用：{bad}'
-    return nits, backlight, hits[0][0]
+        return None, None, None, f'联想 {source} 的值不能用：{bad}', None
+    return nits, scale_to_miui_12bit(raw_backlight), raw_backlight, source, priority
 
 
 # ---------------------------------------------------------------- the overlay
@@ -242,7 +277,8 @@ def build_overlay(nits, backlight, work):
     # read the result back: the arrays must come out exactly as given
     dec = os.path.join(work, 'check')
     miuicamera.run([t['apktool'], 'd', '-f', '-s', '-o', dec, signed], 'apktool 核对亮度 overlay')
-    if parse_arrays(dec) != (list(nits), list(backlight)):
+    got = parse_arrays(dec)
+    if not got or got[:2] != (list(nits), list(backlight)):
         raise SourceError('亮度 overlay：读回的数组和输入不一致')
     with open(signed, 'rb') as f:
         return f.read()
@@ -267,11 +303,11 @@ def apply(img, product_img):
         for path in _walk_ext4(img, '/overlay', 2):
             try:
                 got = decode_arrays(path, _read_ext4(img, path), work)
-            except SourceError as e:
+            except QualifiedArraysError as e:
                 return f'跳过：vendor 的 {path} 按条件设了亮度映射（{e}）'
-            if got and check_arrays(*got) is None:
+            if got and check_arrays(got[0], got[1]) is None:
                 return f'跳过：vendor 的 {path} 已经给了亮度映射'
-        nits, backlight, source = lenovo_arrays(product_img, work)
+        nits, backlight, raw_bl, source, priority = lenovo_arrays(product_img, work)
         if nits is None:
             return f'跳过：{source}'
         data = build_overlay(nits, backlight, work)
@@ -286,5 +322,7 @@ def apply(img, product_img):
     uid = int(re.search(r'User:\s+(\d+)', st).group(1))
     gid = int(re.search(r'Group:\s+(\d+)', st).group(1))
     vendor.add_file(img, VENDOR_APK, data, mode, uid, gid, label)
-    return (f'已应用：{VENDOR_APK}（{len(nits)} 个点，背光 {backlight[0]}–{backlight[-1]} → {nits[0]}–{nits[-1]} nits，'
-            f'取自联想 product {source}）')
+    bl_desc = (f'{raw_bl[0]}–{raw_bl[-1]} → {backlight[0]}–{backlight[-1]}'
+               if list(raw_bl) != list(backlight) else f'{backlight[0]}–{backlight[-1]}')
+    return (f'已应用：{VENDOR_APK}（{len(nits)} 个点，背光 {bl_desc} → {nits[0]}–{nits[-1]} nits，'
+            f'取自联想 product {source}，priority={priority}）')

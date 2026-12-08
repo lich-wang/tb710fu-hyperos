@@ -1,3 +1,4 @@
 #!/bin/bash
 . "$(dirname "$0")/_winargs"
+export PATH="$KIT_RT/build-tools:$PATH"
 exec "$KIT_RT/jre/bin/java.exe" -Xmx2g -jar "$(cygpath -w "$KIT_RT/apktool/apktool_3.0.3.jar")" "${winargs[@]}"

@@ -25,7 +25,7 @@ dex swapped in, zip-aligned and signed with the AOSP test key (tools/apksign/, s
 prebuilt oat/ (compiled against the original dex) is dropped by the caller.
 Needs Java, apktool, zipalign and apksigner (Android SDK build-tools).
 """
-import glob, hashlib, os, re, shutil, subprocess, zipfile, zlib
+import glob, hashlib, os, re, shutil, subprocess, sys, zipfile, zlib
 
 from .sources import TOOLS, SourceError
 
@@ -220,7 +220,7 @@ _JAVA = []
 
 
 def find(name):
-    """Path of java / apktool / zipalign / apksigner, or None (macOS's /usr/bin/java stub does not count)."""
+    """Path of java / apktool / zipalign / apksigner / aapt2, or None (macOS's /usr/bin/java stub does not count)."""
     if name == 'java':
         if _JAVA:
             return _JAVA[0]
@@ -231,16 +231,35 @@ def find(name):
         if found:
             _JAVA.append(found)
         return found
-    return shutil.which(name) or _sdk_tool(name)
+    return shutil.which(name) or _kit_tool(name) or _sdk_tool(name)
+
+
+def _kit_tool(name):
+    rt = os.environ.get('TBKIT_RT')
+    if not rt:
+        return None
+    if sys.platform == 'cygwin' and len(rt) >= 3 and rt[1:3] == ':\\':
+        rt = '/cygdrive/' + rt[0].lower() + rt[2:].replace('\\', '/')
+    for exe in (name, name + '.exe'):
+        p = os.path.join(rt, 'build-tools', exe)
+        if os.path.isfile(p):
+            return p
+    return None
 
 
 def tool_env():
-    """Environment with the found Java first on PATH (apktool and the SDK's apksigner script start java)."""
+    """Environment with the found Java and build-tools (aapt2 for apktool) first on PATH."""
     env = dict(os.environ)
+    extra = []
     java = find('java')
     if java:
-        env['PATH'] = os.path.dirname(java) + os.pathsep + env.get('PATH', '')
+        extra.append(os.path.dirname(java))
         env.setdefault('JAVA_HOME', os.path.dirname(os.path.dirname(os.path.realpath(java))))
+    aapt2 = find('aapt2')
+    if aapt2:
+        extra.append(os.path.dirname(aapt2))
+    if extra:
+        env['PATH'] = os.pathsep.join(extra) + os.pathsep + env.get('PATH', '')
     return env
 
 
@@ -265,8 +284,11 @@ def _sdk_tool(name):
              '/opt/homebrew/share/android-commandlinetools', '/usr/local/share/android-commandlinetools']
     for r in filter(None, roots):
         # newest build-tools by version number (a text sort puts 9.0.0 after 36.0.0)
-        cands = sorted(glob.glob(os.path.join(r, 'build-tools', '*', name)),
-                       key=lambda c: tuple(int(x) for x in re.findall(r'\d+', os.path.basename(os.path.dirname(c)))))
+        exes = [name, name + '.exe'] if os.name == 'nt' or sys.platform == 'cygwin' else [name]
+        cands = []
+        for exe in exes:
+            cands.extend(glob.glob(os.path.join(r, 'build-tools', '*', exe)))
+        cands.sort(key=lambda c: tuple(int(x) for x in re.findall(r'\d+', os.path.basename(os.path.dirname(c)))))
         if cands:
             return cands[-1]
     return None
@@ -280,7 +302,7 @@ def _java_ok(p):
 
 
 def run(cmd, what):
-    p = subprocess.run(cmd, capture_output=True, text=True, env=tool_env())
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', env=tool_env())
     if p.returncode:
         raise SourceError(f'{what} 失败：{(p.stdout + p.stderr).strip()[-600:]}')
     return p.stdout
@@ -419,7 +441,8 @@ def versions(t):
     out = {}
     for n, args in (('apktool', ['--version']), ('apksigner', ['version']), ('java', ['-version'])):
         try:
-            p = subprocess.run([t[n]] + args, capture_output=True, text=True, timeout=60, env=tool_env())
+            p = subprocess.run([t[n]] + args, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                               timeout=60, env=tool_env())
             # the version line, not JVM warnings (java prints its version on stderr, the others on stdout)
             lines = [l for l in (p.stderr if n == 'java' else p.stdout).splitlines() if re.search(r'\d+\.\d+|version', l)]
             out[n] = lines[0].strip()[:80] if lines else '?'
