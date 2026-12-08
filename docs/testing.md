@@ -30,7 +30,7 @@
 | Python | 3.8 以上，只用标准库 |
 | 工具 | `e2fsprogs`、`erofs-utils`（`mkfs.erofs` 需支持 `--tar`）、`lz4`、`7zz` 或 `7z`（读 .7z 包）、[bkerler/edl](https://github.com/bkerler/edl)、[GitHub CLI](https://cli.github.com/)（`gh`，已 `gh auth login`，用来提交报告） |
 | AOSP 工具 | 仓库自带，不用另外下载：`tools/avb/`（`avbtool.py` 和两把测试密钥）、`tools/mkbootimg/`（`mkbootimg.py`、`unpack_bootimg.py`）、`tools/apksign/`（重签小米相机的 AOSP 测试密钥），见 [tools/THIRD_PARTY.md](../tools/THIRD_PARTY.md) |
-| 小米相机前摄修复 | Java（JDK）、[apktool](https://apktool.org/)、`zipalign`、`apksigner`（Android SDK build-tools）：`framework` 给小米相机打补丁要用（见 [porting.md](porting.md) 的 #48） |
+| 小米相机前摄修复 | Java（JDK）、[apktool](https://apktool.org/)、`zipalign`、`apksigner`（Android SDK build-tools）：`framework` 给小米相机打补丁、`vendor` 生成自动亮度用的亮度映射 overlay 要用（见 [porting.md](porting.md) 的 #48、#134） |
 | 9008 加载器 | 仓库自带（`firmware/lenovo-zuxos-495/xbl_s_devprg_ns.melf`，联想官方原厂 495 线刷包里的那份），不用另外准备；`work/firehose/` 里放了别的、或 `--loader` 指定时用那个 |
 
 ```bash
