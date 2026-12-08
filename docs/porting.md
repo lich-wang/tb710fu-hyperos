@@ -138,11 +138,12 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     里找出给 `android` 设这两个数组的最高优先级 overlay，将 0–255 线性缩放到 `1–4095`，生成静态 overlay `overlay/TB710FUBrightnessOverlay.apk`
     （apktool 打包、固定时间戳不压缩、zipalign、AOSP 测试密钥 v2/v3 签名（禁用 v1/v4），读回核对数组），放进 vendor，标签照 vendor 已有 overlay（`vendor_overlay_file`）。
     不按面板 ID 写死。写入前核对：首点背光不大于 1、末点是 255 或 4095、两数组等长严格递增（12-bit 下前两点不能同时为 0 和 1）；
-    出现以下情况时会跳过并说明原因：vendor 最高优先级 overlay 已针对 `android` 全部给出通过 MIUI `1–4095` 校验的亮度映射；
+    出现以下情况时会跳过并说明原因：vendor 机型不匹配、没有 `/overlay` 或已有同名文件；
+    vendor 最高优先级 overlay 已针对 `android` 全部给出通过 MIUI `1–4095` 校验的亮度映射（或无法比较 `priority` 但所有命中映射均通过该校验）；
     vendor 或联想 product 中同时声明了这两个数组名称的 overlay 针对 `android` 在限定符目录（如 `res/values-night`）定义了亮度数组；
-    vendor 存在不合格映射且 `priority` 无法比较，或最高优先级映射不合格但 `priority` 已达 9999 无法分配更高合法优先级；
-    已有同名文件、联想 product 里找不到、多个不同值的 overlay 存在无法比较的 `priority`，或同最高优先级多个 overlay 给的值不同
-    （仅当 vendor 最高优先级 overlay 的映射不满足 `1–4095` 校验且可分配更高合法优先级时，才会继续生成并以更高优先级覆盖）。
+    vendor 存在不合格映射且 `priority` 无法比较，或最高优先级映射中存在不合格项但 `priority` 已达 9999 无法分配更高合法优先级；
+    联想 product 里找不到，或联想 product 中多个不同值的 overlay 存在无法比较的 `priority` 或同最高优先级给了不同值
+    （若 vendor 已有针对 `android` 的亮度映射，仅当其最高优先级中存在不满足 `1–4095` 校验的项且可分配更高合法优先级时，才会继续生成并以更高优先级覆盖）。
     已在 ZUXOS 2.5.02.089 真机验证（#136：`rate` 由 `2.4420026E-4` 恢复至 `0.13718079`）。
   - 做法是用 e2fsprogs 原地修改 ext4（先 `e2fsck -E unshare_blocks` 去掉 Android 的块去重，再用 debugfs 替换文件，保留权限、属主和 SELinux 标签，最后收缩）；
   - odm、vendor_dlkm、system_dlkm 原样；四个镜像都去掉了 AVB footer，由构建重签；
