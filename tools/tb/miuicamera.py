@@ -238,11 +238,11 @@ def _kit_tool(name):
     rt = os.environ.get('TBKIT_RT')
     if not rt:
         return None
-    if sys.platform == 'cygwin' and len(rt) >= 3 and rt[1:3] == ':\\':
+    if sys.platform == 'cygwin' and len(rt) >= 3 and rt[0].isalpha() and rt[1:3] in (':\\', ':/'):
         rt = '/cygdrive/' + rt[0].lower() + rt[2:].replace('\\', '/')
     for exe in (name, name + '.exe'):
         p = os.path.join(rt, 'build-tools', exe)
-        if os.path.isfile(p):
+        if os.path.isfile(p) and (os.name == 'nt' or sys.platform == 'cygwin' or os.access(p, os.X_OK)):
             return p
     return None
 
@@ -259,7 +259,7 @@ def tool_env():
     if aapt2:
         extra.append(os.path.dirname(aapt2))
     if extra:
-        env['PATH'] = os.pathsep.join(extra) + os.pathsep + env.get('PATH', '')
+        env['PATH'] = os.pathsep.join(dict.fromkeys(extra)) + os.pathsep + env.get('PATH', '')
     return env
 
 

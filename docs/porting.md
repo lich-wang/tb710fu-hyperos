@@ -138,7 +138,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     里找出给 `android` 设这两个数组的最高优先级 overlay，将 0–255 线性缩放到 `1–4095`，生成静态 overlay `overlay/TB710FUBrightnessOverlay.apk`
     （apktool 打包、固定时间戳不压缩、zipalign、AOSP 测试密钥只签 v3，读回核对数组），放进 vendor，标签照 vendor 已有 overlay（`vendor_overlay_file`）。
     不按面板 ID 写死。写入前核对：首点背光不大于 1、末点是 255 或 4095、两数组等长严格递增；
-    vendor 已有这两个数组、已有同名文件、联想 product 里找不到或同最高优先级多个 overlay 给的值不同，都跳过并说明原因。
+    只有当 vendor 已有针对 `android` 且通过 MIUI `1–4095` 校验的亮度映射、已有同名文件、联想 product 里找不到或同最高优先级多个 overlay 给的值不同时，才跳过并说明原因（若 vendor 中已有数组为空或不满足 `1–4095` 校验，会继续尝试生成并设更高优先级覆盖）。
     已在 ZUXOS 2.5.02.089 真机验证（#136：`rate` 由 `2.4420026E-4` 恢复至 `0.13718079`）。
   - 做法是用 e2fsprogs 原地修改 ext4（先 `e2fsck -E unshare_blocks` 去掉 Android 的块去重，再用 debugfs 替换文件，保留权限、属主和 SELinux 标签，最后收缩）；
   - odm、vendor_dlkm、system_dlkm 原样；四个镜像都去掉了 AVB footer，由构建重签；
