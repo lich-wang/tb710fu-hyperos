@@ -36,6 +36,7 @@ MIUI_BACKLIGHT_MAX = 4095
 
 
 DEFAULT_PRIORITY = 2000
+MAX_OVERLAY_PRIORITY = 9999
 
 
 class QualifiedArraysError(SourceError):
@@ -355,6 +356,9 @@ def apply(img, product_img):
             top = [h for h in vendor_hits if h[3] == max_pri]
             if all(check_miui_arrays(h[1], h[2]) is None for h in top):
                 return f'跳过：vendor 的 {"、".join(h[0] for h in top)} 已经给了亮度映射'
+            if max_pri >= MAX_OVERLAY_PRIORITY:
+                return (f'跳过：vendor 的 {"、".join(h[0] for h in top)} priority 已达 {max_pri}，'
+                        f'无法分配更高的合法优先级（上限 {MAX_OVERLAY_PRIORITY}）')
             out_pri = max(DEFAULT_PRIORITY, max_pri + 1)
         nits, backlight, raw_bl, source, priority = lenovo_arrays(product_img, work)
         if nits is None:
@@ -375,4 +379,4 @@ def apply(img, product_img):
                if list(raw_bl) != list(backlight) else f'{backlight[0]}–{backlight[-1]}')
     pri_desc = '未知' if priority is None else str(priority)
     return (f'已应用：{VENDOR_APK}（{len(nits)} 个点，背光 {bl_desc} → {nits[0]}–{nits[-1]} nits，'
-            f'取自联想 product {source}，priority={pri_desc}）')
+            f'priority={out_pri}，取自联想 product {source}，来源 priority={pri_desc}）')
