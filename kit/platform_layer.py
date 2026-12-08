@@ -181,6 +181,18 @@ def cygpath(p):
     return '/cygdrive/' + drive[0].lower() + rest.replace('\\', '/')
 
 
+def _win_arg(a):
+    """Convert Windows paths (including --flag=C:\\... and relative work\\...) for Cygwin Python."""
+    if a.startswith('--') and '=' in a:
+        flag, val = a.split('=', 1)
+        return f'{flag}={_win_arg(val)}'
+    if os.path.isabs(a) and os.path.splitdrive(a)[0]:
+        return cygpath(a)
+    if not a.startswith('-') and '\\' in a:
+        return a.replace('\\', '/')
+    return a
+
+
 class WindowsPlatform(Platform):
     name = 'Windows'
     plat_id = 'windows-x64'
@@ -212,7 +224,7 @@ class WindowsPlatform(Platform):
                    TB_WORK=cygpath(work), HOME=cygpath(os.path.join(self.rt, 'home')), LANG='C.UTF-8',
                    PYTHONUTF8='1', PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1', TBKIT_RT=self.rt)
         os.makedirs(os.path.join(self.rt, 'home'), exist_ok=True)
-        args = [cygpath(a) if os.path.isabs(a) and os.path.splitdrive(a)[0] else a for a in argv]
+        args = [_win_arg(a) for a in argv]
         return [os.path.join(cyg, 'bin', 'python3.12.exe'), '-u', cygpath(script), *args], env
 
     def enable_terminal(self):

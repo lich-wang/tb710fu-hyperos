@@ -417,6 +417,19 @@ def tool(argv):
     return rc
 
 
+def run_build_cmd(argv):
+    """Run a build-side tb710fu.py subcommand in the platform build environment (Cygwin on Windows)."""
+    cmd, env = P.build_command(argv, WORK)
+    log(f'build cmd: {argv}')
+    print(f'\n$ tb710fu.py {" ".join(shlex.quote(a) for a in argv)}\n', flush=True)
+    if argv[0] == 'pull' and any(a == '--package' or a.startswith('--package=') for a in argv[1:]):
+        rc = subprocess.run(cmd, env=env, cwd=KIT).returncode
+    else:
+        rc = stream(cmd, env)
+    print(f'\n（tb710fu.py 结束，退出码 {rc}）')
+    return rc
+
+
 def usb_test():
     """Only the 9008 part of `doctor --usb` (the download checks of doctor are the kit's own environment check)."""
     global FRESH_9008
@@ -561,6 +574,7 @@ def xiaomi_download():
 
 
 BUILD_SPACE = 80 << 30
+BUILD_CMDS = ('pull', 'import', 'vendor', 'framework', 'bootchain', 'package')
 
 
 def build_steps():
@@ -579,8 +593,8 @@ def build_steps():
 
 def lenovo_parts():
     """Lenovo stock components already pulled into work/lenovo (kept for later upgrades), or []."""
-    return sorted(glob.glob(os.path.join(WORK, 'lenovo', '*', 'lenovo.json')) or
-                  [d for d in glob.glob(os.path.join(WORK, 'lenovo', '*')) if os.path.isdir(d)])
+    return sorted(p for p in glob.glob(os.path.join(WORK, 'lenovo', '*', 'lenovo.json'))
+                  if os.path.isfile(os.path.join(os.path.dirname(p), 'vendor.img')))
 
 
 def build(first=0):
@@ -613,7 +627,7 @@ def build(first=0):
         cmd, env = P.build_command(argv, WORK)
         out = []
         rc = stream(cmd, env, out)
-        if argv == ['pull'] and rc == 0 and any('没找到指纹' in l for l in out):
+        if argv == ['pull'] and rc != 0 and any('不是联想原厂' in l for l in out):
             print('\n✗ 平板上的系统已经不是联想原厂，备份里取不到原厂组件。用联想官方 9008 包取件：'
                   '把联想国行官方包放进 work/，在菜单 a 里输入  pull --package work/<包名>  （会问解压密码），再选 m')
             shutil.rmtree(os.path.join(WORK, 'lenovo'), ignore_errors=True)
@@ -749,6 +763,8 @@ def run_action(item):
             print('还没有刷机包')
     elif argv == ['usb']:
         usb_test()
+    elif argv and argv[0] in BUILD_CMDS:
+        run_build_cmd(argv)
     else:
         tool(argv)
     input('\n按回车返回菜单…')
