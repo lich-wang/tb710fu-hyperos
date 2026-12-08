@@ -417,13 +417,58 @@ def tool(argv):
     return rc
 
 
+def _split_win_args(line):
+    """Split a Windows command line without treating backslashes as escapes; handles "a b" and --flag="a b"."""
+    out, cur, quote, tok = [], [], None, False
+    for ch in line:
+        if quote:
+            if ch == quote:
+                quote = None
+            else:
+                cur.append(ch)
+        elif ch in ('"', "'"):
+            quote, tok = ch, True
+        elif ch.isspace():
+            if tok:
+                out.append(''.join(cur))
+                cur, tok = [], False
+        else:
+            cur.append(ch)
+            tok = True
+    if quote:
+        raise ValueError('引号没闭合')
+    if tok:
+        out.append(''.join(cur))
+    return out
+
+
+def _pull_needs_backup(argv):
+    """True when `pull` in menu `a` would invoke do_backup() (which requires 9008/edl outside Cygwin)."""
+    if '-h' in argv or '--help' in argv:
+        return False
+    if '--new-backup' in argv:
+        return True
+    has_src = any(a in ('--package', '--backup') or a.startswith(('--package=', '--backup=')) for a in argv[1:])
+    return not has_src and not glob.glob(os.path.join(WORK, 'backup', '*', 'backup.json'))
+
+
 def run_build_cmd(argv):
     """Run a build-side tb710fu.py subcommand in the platform build environment (Cygwin on Windows)."""
     cmd, env = P.build_command(argv, WORK)
     log(f'build cmd: {argv}')
     print(f'\n$ tb710fu.py {" ".join(shlex.quote(a) for a in argv)}\n', flush=True)
     if argv[0] == 'pull' and any(a == '--package' or a.startswith('--package=') for a in argv[1:]):
-        rc = subprocess.run(cmd, env=env, cwd=KIT).returncode
+        group = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True}
+        try:
+            p = subprocess.Popen(cmd, env=env, cwd=KIT, **group)
+        except OSError as e:
+            print(f'✗ 启动失败：{e}')
+            return 127
+        try:
+            rc = p.wait()
+        except BaseException:
+            stop_tree(p)
+            raise
     else:
         rc = stream(cmd, env)
     print(f'\n（tb710fu.py 结束，退出码 {rc}）')
@@ -593,8 +638,22 @@ def build_steps():
 
 def lenovo_parts():
     """Lenovo stock components already pulled into work/lenovo (kept for later upgrades), or []."""
-    return sorted(p for p in glob.glob(os.path.join(WORK, 'lenovo', '*', 'lenovo.json'))
-                  if os.path.isfile(os.path.join(os.path.dirname(p), 'vendor.img')))
+    tools_dir = os.path.join(TOOL, 'tools')
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from tb import lenovo
+    ready = []
+    for p in sorted(glob.glob(os.path.join(WORK, 'lenovo', '*', 'lenovo.json'))):
+        if not os.path.isfile(os.path.join(os.path.dirname(p), 'vendor.img')):
+            continue
+        try:
+            with open(p, encoding='utf-8') as f:
+                info = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not lenovo.verdict(info):
+            ready.append(p)
+    return ready
 
 
 def build(first=0):
@@ -698,11 +757,18 @@ def run_action(item):
     if key == 'a':
         SCREEN.leave()
         line = input('tb710fu.py 参数（例如 flash --stage system --dry-run）：').strip()
-        argv = shlex.split(line, posix=(P.name != 'Windows'))
+        try:
+            argv = _split_win_args(line) if P.name == 'Windows' else shlex.split(line)
+        except ValueError as e:
+            SCREEN.message(text, f'输入格式不对：{e}')
+            return
         if not argv:
             return
         needs_9008 = argv[0] in ('check', 'backup', 'flash', 'restore', 'restore-stock') or argv[:2] == ['doctor', '--usb']
     argv = list(argv or [])
+    if argv and argv[0] == 'pull' and _pull_needs_backup(argv):
+        SCREEN.message(text, '没有可用的完整备份（或指定了 --new-backup）：先选 b 做完整备份，再执行 pull。')
+        return
     if needs_9008 and not (os.path.isfile(P.adb()) and os.path.isfile(P.libusb())):
         SCREEN.message(text, '还没有下载 9008 和 adb 用的依赖：先选 e 环境检查。')
         return
