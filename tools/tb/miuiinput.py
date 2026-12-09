@@ -48,13 +48,15 @@ def _bcond_target(w, at):
 
 def _enc_bcond(at, to, cond):
     off = (to - at) // 4
-    assert -0x40000 <= off < 0x40000
+    if not -0x40000 <= off < 0x40000:
+        raise Skip(f'条件跳转 0x{at:x} → 0x{to:x} 超出 ±1 MiB')
     return 0x54000000 | (off & 0x7ffff) << 5 | cond
 
 
 def _enc_b(at, to):
     off = (to - at) // 4
-    assert -0x2000000 <= off < 0x2000000
+    if not -0x2000000 <= off < 0x2000000:
+        raise Skip(f'跳转 0x{at:x} → 0x{to:x} 超出 ±128 MiB')
     return 0x14000000 | (off & 0x3ffffff)
 
 
@@ -64,6 +66,13 @@ class Skip(Exception):
 
 def patch_bytes(data):
     """Return (patched bytes, info); raise Skip with the reason when the anchors are not as expected."""
+    try:
+        return _patch_bytes(data)
+    except (struct.error, IndexError) as e:            # truncated or malformed ELF
+        raise Skip(f'ELF 结构读不出来（{e}）') from None
+
+
+def _patch_bytes(data):
     d = bytearray(data)
     if d[:4] != b'\x7fELF' or d[4] != 2 or d[5] != 1 or struct.unpack_from('<H', d, 18)[0] != 183:
         raise Skip('不是 64 位 ARM ELF')
