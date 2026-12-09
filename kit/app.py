@@ -418,16 +418,18 @@ def tool(argv):
 
 
 def _split_win_args(line):
-    """Split a Windows command line without treating backslashes as escapes; handles "a b" and --flag="a b"."""
-    out, cur, quote, tok = [], [], None, False
+    """Split a Windows command line without treating backslashes as escapes; handles "a b" and --flag="a b".
+
+    Only double quotes group, as in cmd.exe: a single quote is an ordinary character (C:\\Users\\O'Brien\\abl.elf)."""
+    out, cur, quote, tok = [], [], False, False
     for ch in line:
         if quote:
-            if ch == quote:
-                quote = None
+            if ch == '"':
+                quote = False
             else:
                 cur.append(ch)
-        elif ch in ('"', "'"):
-            quote, tok = ch, True
+        elif ch == '"':
+            quote, tok = True, True
         elif ch.isspace():
             if tok:
                 out.append(''.join(cur))
@@ -449,7 +451,16 @@ def _pull_needs_backup(argv):
     if '--new-backup' in argv:
         return True
     has_src = any(a in ('--package', '--backup') or a.startswith(('--package=', '--backup=')) for a in argv[1:])
-    return not has_src and not glob.glob(os.path.join(WORK, 'backup', '*', 'backup.json'))
+    return not has_src and not any(_backup_complete(p) for p in glob.glob(os.path.join(WORK, 'backup', '*', 'backup.json')))
+
+
+def _backup_complete(path):
+    """Same test as backup.latest(): an interrupted backup keeps backup.json with complete=False and is not used."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            return bool(json.load(f).get('complete'))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def run_build_cmd(argv):
@@ -665,8 +676,8 @@ def build(first=0):
     if not os.path.isfile(os.path.join(WORK, 'device', 'latest.json')):
         print('✗ 还没有设备档案：先选 1 检查平板（启动链要按这台平板的回滚索引和公钥签）')
         return False
-    if not glob.glob(os.path.join(WORK, 'backup', '*', 'backup.json')):
-        print('✗ 还没有完整备份：先选 b（构建要用平板自己的联想组件和启动链组件）')
+    if not any(_backup_complete(p) for p in glob.glob(os.path.join(WORK, 'backup', '*', 'backup.json'))):
+        print('✗ 还没有做完的完整备份：先选 b（中断过的会接着做；构建要用平板自己的联想组件和启动链组件）')
         return False
     if not xiaomi_zip():
         print('✗ 还没有核对过的小米官方包：先选 x 下载（已下载的会核对 md5）')
@@ -767,7 +778,7 @@ def run_action(item):
         needs_9008 = argv[0] in ('check', 'backup', 'flash', 'restore', 'restore-stock') or argv[:2] == ['doctor', '--usb']
     argv = list(argv or [])
     if argv and argv[0] == 'pull' and _pull_needs_backup(argv):
-        SCREEN.message(text, '没有可用的完整备份（或指定了 --new-backup）：先选 b 做完整备份，再执行 pull。')
+        SCREEN.message(text, '没有做完的完整备份（或指定了 --new-backup）：先选 b 做完整备份（中断过的会接着做），再执行 pull。')
         return
     if needs_9008 and not (os.path.isfile(P.adb()) and os.path.isfile(P.libusb())):
         SCREEN.message(text, '还没有下载 9008 和 adb 用的依赖：先选 e 环境检查。')

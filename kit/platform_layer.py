@@ -194,6 +194,8 @@ def _win_arg(a):
         return f'{flag}={_win_arg(val)}'
     if os.path.isabs(a) and _has_drive(a):
         return cygpath(a)
+    if a.startswith('\\') and not a.startswith('\\\\'):
+        return cygpath(os.path.abspath(a))     # \ROM\x.zip = root of the current drive, not Cygwin's /
     if not a.startswith('-') and not a.startswith('\\\\') and '\\' in a:
         return a.replace('\\', '/')
     return a
