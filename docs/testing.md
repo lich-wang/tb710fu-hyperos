@@ -25,7 +25,7 @@
 | 项目 | 要求 |
 |---|---|
 | 平板 | TB710FU。原厂系统任意版本都可以先跑 `check`；ABL 必须信任 AOSP 测试密钥（`check` 会告诉你） |
-| 电脑 | Linux（构建已在 Ubuntu 上完整跑通）或 macOS（`check` / `backup` / `pull` 实测过，构建步骤用的是同样的工具）。Windows：在 WSL2（Ubuntu 24.04）里用，见下面的「Windows（WSL2）」，**还没有人实测过** |
+| 电脑 | Linux（构建已在 Ubuntu 上完整跑通）或 macOS（`check` / `backup` / `pull` 实测过，构建步骤用的是同样的工具）。Windows：用[刷机工具包](../kit/README.md)（原生运行，9008 走 WinUSB；#138、#142、#145 都用它刷成功）。**不要在 WSL2 里写入平板**：usbip 转发下写入实测失败，见下面的「Windows（WSL2）」 |
 | 磁盘 | 建议至少 150 GB 空闲：完整备份约 25 GB、联想包 7–8 GB、小米 OTA 约 10 GB、导入后 12 GB、构建中间产物和刷机包约 40 GB、写入时读回 super 约 11 GB |
 | Python | 3.8 以上，只用标准库 |
 | 工具 | `e2fsprogs`、`erofs-utils`（`mkfs.erofs` 需支持 `--tar`）、`lz4`、`7zz` 或 `7z`（读 .7z 包）、[bkerler/edl](https://github.com/bkerler/edl)、[GitHub CLI](https://cli.github.com/)（`gh`，已 `gh auth login`，用来提交报告） |
@@ -46,14 +46,18 @@ sudo apt install e2fsprogs erofs-utils lz4 7zip python3 python3-venv gh default-
 python3 -m venv tools/venv && tools/venv/bin/pip install git+https://github.com/bkerler/edl@1cda1a616748d608667b2d13b73a28d3197ceb45
 ```
 
-### Windows（WSL2，还没有人实测过）
+### Windows（WSL2：写入实测不可用）
 
-Windows 上不能直接运行：构建要 Linux 的 e2fsprogs / erofs-utils，还要保留每个文件的属主、权限和 SELinux 标签。
-WSL2 里就是一个真正的 Ubuntu，构建和 Linux 完全一样；9008 设备用微软推荐的 [usbipd-win](https://github.com/dorssel/usbipd-win) 挂进 WSL。
-这条路**还没有人在真机上走通过**，第一次用请照常提刷机报告，写明是 WSL2。
-第一位测试者（#79）只读的步骤都过了，但写第一个分区时报 `Error:{}`。推断是 usbip 转发的延迟让平板的确认来得比 edl 默认的约 4 秒晚：
-工具现在经 `tools/tb/edl_launch.py` 启动 edl，写完后要连续约 60 秒收不到任何数据才放弃等待（可用 `TB_EDL_ACK_TIMEOUT` 调整，#82），修复后还没在 WSL2 上验证过。
-有原生 Linux 或 Mac 的话，写入（`flash`、`restore`）优先在它们上面做。
+**Windows 用户请用[刷机工具包](../kit/README.md)**：它在 Windows 上原生运行 9008（WinUSB），构建在自带的 Cygwin 里跑，不需要 WSL。
+
+WSL2 里的 Ubuntu 能做不碰平板的步骤（`pull`、`import`、构建到 `package`）和只读的 9008 步骤（`check`、`backup`），
+但**写入（`flash`、`restore`、`restore-stock`）经 usbipd-win 转发实测不可用**：
+- #79、#145 两台平板写第一个分区（`boot_b`，96 MiB）都在进度 100% 后报 `firehose - [LIB]: Error:{}`；#145 冷启动重进 9008 后 `restore` 在同一分区、同一扇区同样失败；
+- 数据其实已经写进去了（#145 之后的备份里 `boot_b` 和写入的内容一致），只是 edl 收不到平板的确认，工具只能当失败处理、停在 9008，平板此时开不了机；
+- 工具经 `tools/tb/edl_launch.py` 把等确认的时间放宽到 60 秒（#82）也没用；读方向正常（`backup` 23 GB 一次过）；
+- 同一台平板、同一个刷机包，换原生 Windows 工具包后一次写完、全部读回一致（#145）。
+
+已经在 WSL2 里构建好的刷机包可以直接用：把 `work/out/<刷机包目录>` 复制到工具包的 `work/out/`，工具包会逐文件核对 sha256（#145 就是这样做的）。
 
 1. 装 WSL2 和 Ubuntu（管理员 PowerShell）：`wsl --install -d Ubuntu-24.04`，重启后打开 Ubuntu 设好用户名。
    已经有 WSL1 的发行版：`wsl --set-version <名字> 2`。Ubuntu 24.04 的 erofs-utils 支持 `--tar`，更老的版本不一定。
@@ -66,7 +70,7 @@ WSL2 里就是一个真正的 Ubuntu，构建和 Linux 完全一样；9008 设�
    `usbipd bind --busid <BUSID>`（同一个 USB 口只要做一次）→ `usbipd attach --wsl --busid <BUSID> --auto-attach`，**这个窗口一直开着**。
    平板每次重新进 9008、工具每次让平板复位，USB 都会断开重连，`--auto-attach` 会自动重新挂进 WSL。
    在 Ubuntu 里 `lsusb` 能看到 `05c6:9008` 就说明挂进来了。
-6. 之后的步骤和 Linux 完全一样（udev 规则也一样装）。`doctor` 会认出 WSL2 并检查工作目录的位置。
+6. 之后不写平板的步骤和 Linux 完全一样（udev 规则也一样装）。`doctor` 会认出 WSL2、检查工作目录的位置，并提醒写入改用工具包。
 
 ### 环境检查（动平板之前必须过）
 
@@ -87,11 +91,13 @@ python3 tools/tb710fu.py doctor --usb                 # 9008 实操：按提示�
   下面命令里的版本号换成你下载的那个。
 - **联想官方 9008 包**（视情况）：平板还是原厂系统时不需要（`pull` 从你自己的备份取；9008 加载器、原厂 495 要换的 CN 279 abl 仓库自带）；
   已刷过别的系统时要用它取联想组件。地址见 [boot-chain.md](boot-chain.md) 或 `doctor` 的输出。
-- **USB 驱动**：macOS 不需要装驱动；Linux 要有高通 9008（`05c6`）的 udev 规则，ModemManager 最好先停掉，`doctor` 会检查；Windows（WSL2）用 usbipd-win 把 9008 设备挂进 WSL，见「Windows（WSL2）」。
+- **USB 驱动**：macOS 不需要装驱动；Linux 要有高通 9008（`05c6`）的 udev 规则，ModemManager 最好先停掉，`doctor` 会检查；Windows 用刷机工具包，第一次进 9008 时按提示用 Zadig 把驱动换成 WinUSB（不要用 WSL2 写入，见「Windows（WSL2）」）。
   用能传数据的线，直接插电脑上的口。
 - **手动进 9008 必须会**：刷机中途平板开不了机时，只能靠按键进 9008 救回来，所以 `doctor --usb` 要求用按键进：
   拔线 → 长按电源 15–20 秒彻底关机 → 按住音量+（只按音量+）→ 插线（屏幕保持全黑就对了）。`doctor --usb` 通过了才继续。
   平板已 root 时也可以 `adb reboot edl`，但不能代替这一步练习。
+- **电脑认不出平板**（Windows 显示“未知 USB 设备（设备描述符请求失败）”/ 代码 43，或 9008 时好时坏）：换线、换口、清驱动通常没用。
+  拔线 → **同时按住电源 + 音量- 约 15 秒**强制复位 → 松手等 3 秒 → 按住音量+ 插线并**保持约 15 秒**，再看是否认成 `05c6:9008`（#142 实测）。
 
 **每次运行读设备或写设备的命令前都要重新进 9008**（工具要靠刚进 9008 时打印的芯片序列号认平板；上一条命令结束时会让平板复位）。
 
