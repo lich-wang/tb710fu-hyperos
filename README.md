@@ -50,6 +50,7 @@
 | 刷新率 144 Hz | `fpsList` 加 144 + 小米 displayfeature HAL（独立 SELinux 域） | #101 |
 | 自动亮度 | 从联想原厂 product 取亮度映射，缩放到 MIUI 1–4095，不再每秒只变 1 级 | #136 |
 | 护眼模式 | 小米护眼滑块同步到 AOSP 夜间显示（4082K–2596K） | #123 |
+| 色彩风格 / 色温 | 生动 / 专业原色经小米 displayfeature HAL 生效；暖色 / 冷色（6000K / 7000K）由 miui-services 补丁走 AOSP 白点矩阵；“智能色温调节”未处理 | #101 #139 |
 | 小米相机前摄 | 补小米相机角色表（联想相机 HAL 没有小米的 tag） | #51 |
 | 小米相机后摄拍照 | 全尺寸 JPEG、不再每张卡 12 秒、不偏色；单摄人像 | #93 |
 | 手写笔 | Lenovo Tab Pen Plus 蓝牙 HID 连接和四种笔键操作 | #92 |
@@ -79,7 +80,6 @@
 
 | 项目 | 状态 | Issue |
 |---|---|---|
-| 色彩风格 / 色温 | 未完成：displayfeature HAL 已常驻，但要联想内核没有的 `mi_display` 节点 | #139 |
 | 查找设备开关 | 已知限制：`uDevId` 来自小米 TEE（MiTEE），开关打不开 | #89 |
 | 小爱同学语音唤醒 | 已知限制：缺小米 MiSoundModel HAL 和配套音频栈 | #140 |
 | WPS Office PC 白屏 | 未完成：缺 `mslg_app` SELinux 域和小米容器服务 | #137 |

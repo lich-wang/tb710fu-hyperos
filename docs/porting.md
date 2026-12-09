@@ -67,7 +67,7 @@ Ubuntu 的 secilc 3.9 不认识 Android 17 新加的 `(policycap functionfs_secl
 
 | HAL | 移植包 | yupei | 作用 | 处理 |
 |---|---|---|---|---|
-| `vendor.xiaomi.hardware.displayfeature_aidl` V2（+ `bin/displayfeature`、`libdisplayfeature*`、`libtflite` 等） | 有 | V2 | 小米"色彩风格"、阅读模式等，`DisplayFeatureManagerService` 用它 | 先不加，待真机；需要时从 yupei 取 |
+| `vendor.xiaomi.hardware.displayfeature_aidl` V2（+ `bin/displayfeature`、`libdisplayfeature*`、`libtflite` 等） | 有 | V2 | 小米"色彩风格"、阅读模式等，`DisplayFeatureManagerService` 用它 | #101 已加（144 Hz）；色彩风格经 MI-SF 生效；色温由 miui-services 补丁走 AOSP 矩阵（#139） |
 | `vendor.xiaomi.hardware.misys.core` V1、`misys.common` V3 | 有 | 有 | 小米系统服务的文件操作通道（推测：备份、主题等会用） | 先不加，待真机 |
 | `vendor.xiaomi.hardware.micharge` V2 | 有（被 `init.lwky.rc` 的 `micharge-hal_lwky` 启动） | V2 | 电池、充电信息和小米"智能充电" | 先不加，待真机 |
 | `xiaomi.system.hypsys`（`bin/hypsys_vendor`）+ `blackbox` | 有 | 有 | 系统诊断、日志 | 不要（推测非必需） |
@@ -165,7 +165,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     - 加磁吸皮套按键映射 `hall_irq.kl`（#54）：霍尔传感器 `hall_irq` 合 / 开时发的是按键 252 / 253，不是 `SW_LID`，安卓的合盖休眠收不到；映射成 `SLEEP`（合上）/ `WAKEUP`（打开）。合 / 开对应哪个码按 `getevent` 抓到的顺序推断，真机核对；
     - 不加 lwky 的 `tb710fu.rc`：它的 `/proc` 写入都被 SELinux 拒绝（#119）；双击唤醒由 vendor 的 ITouchFeature 服务接管（见 #6）；
     - `product/pangu/system` 和 mi_ext 的系统权限文件移进来。小米 vendor 开机时会把它们叠上去，联想 vendor 不会；com.tms.* NFC jar 不带。
-  - **system_ext**：`framework/miui-services.jar` 打护眼补丁（`tools/tb/miuiservices.py`，#122）后重新打包；补丁跳过时原样复制镜像。
+  - **system_ext**：`framework/miui-services.jar` 打护眼（#122）和色温（#139）补丁（`tools/tb/miuiservices.py`）后重新打包；两个补丁都跳过时原样复制镜像。
     HyperOS 的护眼/`displayfeature` 依赖小米的 `display.mistcservice`、面板 LUT 和内核节点，联想 vendor/kernel 没有；
     只换 STC 配置实测黑屏，所以保留 Settings 的小米护眼 UI（`screen_paper_mode` / `advanced_screen_paper_mode`），
     由 `DisplayFeatureManagerService` 把蓝光过滤（`screen_paper_texture_level` / `screen_paper_texture_level_classic`）
@@ -175,8 +175,15 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       即 `config_nightDisplayColorTemperatureMax/Min`；OS4.0.12.0 上是 4082K..2596K，AOSP 会把超出的值压到这个范围里）；
     - 和小米相机补丁一样只让 dex 过 apktool（不加新工具），jar 按原条目逐条重打包、只换打了补丁的 dex，再 zipalign；
       同一 apktool 版本构建结果逐字节一致，版本记在 framework.json 的 `miuiservices.tools`；
-    - 锚点（`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的调用点）缺失或不唯一时不打补丁、
-      jar 原样保留，构建继续，原因写进 framework.json；
+    - **色温（#139）**：色彩（生动 / 专业原色）不用补：小米 displayfeature HAL（#101）把它交给 MI-SF（display color setting 258 / 257），
+      联想 HWC 照做（原生广色域 / 按内容选 sRGB、P3 的色彩管理），真机切换可见。色温要走小米的 `display.mistcservice` PCC，
+      联想 vendor 没有，HAL 调用失败、屏幕不变。补丁在每次 `handleScreenSchemeChange` 之后（设置变化、开机、切换用户）
+      按 `screen_color_level` 在 DisplayTransformManager 的独立层（0x7f）放对角矩阵：暖色 = 6000K、冷色 = 7000K 的普朗克白点
+      相对 6500K（线性 sRGB，最大分量归一到 1），自然 = 去掉矩阵；和夜间显示（护眼）等其他层由 AOSP 相乘。
+      “智能色温调节”要色温传感器（这台平板有没有、联想 vendor 是否提供未查），不处理。
+    - 两个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的调用点；
+      色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段），缺失或不唯一时
+      只跳过那一个，另一个照打；都跳过时 jar 原样保留。构建继续，原因写进 framework.json（`miuiservices.skipped`）；
     - 去掉按旧 dex 编译的 `framework/oat/*/miui-services.{odex,vdex,art}` 和 `miui-services.jar.prof`（否则 ART 校验和不符、
       改为解释/JIT），以及这些文件和 jar 的 `.fsv_meta`（为旧文件生成的 fs-verity 元数据；没有 `.fsv_meta` 的文件是普通文件，
       product 里的文件都没有）；

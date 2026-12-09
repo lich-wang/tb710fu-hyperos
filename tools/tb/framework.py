@@ -432,9 +432,9 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     changes = {'system': [], 'system_ext': [], 'product': []}
     sysroot = os.path.join(S.root, 'system')
 
-    # system_ext: the Xiaomi displayfeature eye care needs kernel/panel nodes the Lenovo vendor does not have.
-    # Mirror the blue-light filter into the AOSP night display so the Settings entries still do something (#122).
-    print('  system_ext：护眼模式同步到 AOSP 夜间显示（apktool 解包 miui-services.jar 的 dex → 补丁 → 重新打包）…', flush=True)
+    # system_ext: the Xiaomi displayfeature eye care / color temperature need kernel/panel nodes the
+    # Lenovo vendor does not have. Mirror them into the AOSP color pipeline so the Settings entries do something (#122, #139).
+    print('  system_ext：护眼、色温同步到 AOSP 显示色彩（apktool 解包 miui-services.jar 的 dex → 补丁 → 重新打包）…', flush=True)
     fw = os.path.join(E.root, 'framework')
     jar = os.path.join(fw, 'miui-services.jar')
     if not os.path.isfile(jar):
@@ -452,11 +452,13 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
             if os.path.isfile(f):
                 os.remove(f)
         ms['removed'] = gone
-        changes['system_ext'].append('framework/miui-services.jar：护眼模式同步到 AOSP 夜间显示（' + ms['dex']
-                                     + '），去掉旧的 ' + '、'.join(gone))
-    else:
-        print(f'  ⚠ 护眼补丁跳过（{ms["reason"]}）：miui-services.jar 原样保留，护眼模式不起作用，见 #122', flush=True)
-        changes['system_ext'].append(f'护眼模式补丁跳过：{ms["reason"]}')
+        what = {'eyecare': '护眼模式 → AOSP 夜间显示（#122）', 'color': '色温 → AOSP 白点矩阵（#139）'}
+        changes['system_ext'].append('framework/miui-services.jar：' + '；'.join(what[n] for n in ms['applied'])
+                                     + f'（{ms["dex"]}），去掉旧的 ' + '、'.join(gone))
+    for name, why in ms['skipped'].items():
+        label = {'eyecare': '护眼模式（#122）', 'color': '色温（#139）'}[name]
+        print(f'  ⚠ {label}补丁跳过（{why}）：这一项不起作用', flush=True)
+        changes['system_ext'].append(f'{label}补丁跳过：{why}')
 
     # system
     edit_lines(os.path.join(sysroot, 'build.prop'), lambda ls: system_prop(ls, debug))

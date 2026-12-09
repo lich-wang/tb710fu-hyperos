@@ -1,4 +1,5 @@
-"""Patch miui-services.jar so the Xiaomi eye-care switch also drives the AOSP night display (#122).
+"""Patch miui-services.jar so the Xiaomi display settings drive the AOSP color pipeline instead of the missing
+Xiaomi display kernel nodes: eye care → AOSP night display (#122), color temperature → a white-point matrix (#139).
 
 The HyperOS displayfeature eye care needs the Xiaomi display kernel nodes and panel LUTs, which the Lenovo
 vendor/kernel does not have. The Settings entries (screen_paper_mode / advanced_screen_paper_mode) keep their
@@ -9,8 +10,15 @@ read at run time), so the left end of the slider is the least warm tint the devi
 
 Like the Xiaomi Camera patch, only the dex files go through apktool (no new tool); the jar is the original one
 entry by entry with only the patched dex replaced (stored), then zipalign. The jar is not signed.
-When the anchors are missing or not unique (another Xiaomi version) nothing is patched and the jar stays as it is:
-eye care is an extra, the build goes on and framework.json says why it was skipped.
+Color style (色彩: 生动 / 专业原色) needs nothing here: the Xiaomi displayfeature HAL (#101) passes it to MI-SF as
+display color setting 258 / 257, which the Lenovo HWC applies (native gamut / color managed sRGB or P3).
+Color temperature (screen_color_level 1 warm / 2 natural / 3 cool) goes through the Xiaomi display.mistcservice PCC,
+which the Lenovo vendor does not have: it becomes a diagonal matrix at its own DisplayTransformManager level
+(combined with night display and the rest by AOSP): a 6000 K / 7000 K Planckian white relative to 6500 K in linear
+sRGB, normalized to max 1; natural removes it. The Xiaomi intelligent color temperature switch (needs a color
+sensor) is not handled.
+Each patch is independent: when its anchors are missing or not unique (another Xiaomi version) it is skipped and the
+others still apply; with none applied the jar stays as it is. framework.json says what was skipped and why.
 """
 import hashlib, os, re, shutil, zipfile
 
@@ -18,6 +26,8 @@ from . import miuicamera
 from .sources import SourceError
 
 MARK = 'tb710fuSyncAospNightDisplay'
+COLOR_MARK = 'tb710fuSyncColorTemperature'
+COLOR_LEVEL = 0x7f        # DisplayTransformManager level of the color temperature matrix (AOSP uses 100..300)
 CLASS = 'com/android/server/display/DisplayFeatureManagerService.smali'
 HELPER = '''
 
@@ -94,13 +104,87 @@ HELPER = '''
 '''
 
 
+COLOR_HELPER = '''
+
+.method private tb710fuSyncColorTemperature()V
+    .locals 6
+
+    iget v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mColorSchemeCTLevel:I
+    const/4 v5, 0x0
+    const/4 v2, 0x1
+    if-ne v0, v2, :cond_tb_ct_3
+    const/16 v2, 0x10
+    new-array v5, v2, [F
+    fill-array-data v5, :array_tb_warm
+    goto :goto_tb_ct
+    :cond_tb_ct_3
+    const/4 v2, 0x3
+    if-ne v0, v2, :goto_tb_ct
+    const/16 v2, 0x10
+    new-array v5, v2, [F
+    fill-array-data v5, :array_tb_cool
+    :goto_tb_ct
+
+    const-class v0, Lcom/android/server/display/color/DisplayTransformManager;
+    invoke-static {v0}, Lcom/android/server/LocalServices;->getService(Ljava/lang/Class;)Ljava/lang/Object;
+    move-result-object v0
+    if-eqz v0, :cond_tb_end
+    check-cast v0, Lcom/android/server/display/color/DisplayTransformManager;
+    const/16 v1, {level}
+    invoke-virtual {v0, v1, v5}, Lcom/android/server/display/color/DisplayTransformManager;->setColorMatrix(I[F)V
+    :cond_tb_end
+    return-void
+
+    :array_tb_warm
+    .array-data 4
+        1.0f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        0.9535f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        0.8827f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        1.0f
+    .end array-data
+
+    :array_tb_cool
+    .array-data 4
+        0.8998f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        0.9366f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        1.0f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        1.0f
+    .end array-data
+.end method
+
+'''.replace('{level}', hex(COLOR_LEVEL))
+
 
 class Skip(Exception):
     """The anchors are not there: leave the jar as it is."""
 
 
-def patch_smali(smali):
-    """Insert the helper and its two call sites; return the new text. Skip when an anchor is missing or ambiguous."""
+def patch_eyecare(smali):
+    """Eye care → AOSP night display: the helper and its two call sites. Skip when an anchor is missing or ambiguous."""
     if MARK in smali:
         raise Skip('已经有补丁标记')
     anchor = '.method private updatePaperMode(ZZ)V'
@@ -119,11 +203,48 @@ def patch_smali(smali):
     return smali
 
 
+COLOR_CALL = re.compile(r'^    invoke-direct \{p0, [pv]\d+\}, Lcom/android/server/display/DisplayFeatureManagerService;'
+                        r'->handleScreenSchemeChange\(Z\)V\n', re.M)
+
+
+def patch_color(smali):
+    """Color temperature → AOSP matrix: the helper, called after every handleScreenSchemeChange (the settings
+    observer, boot and user switch all go through it). Skip when an anchor is missing."""
+    if COLOR_MARK in smali:
+        raise Skip('已经有补丁标记')
+    anchor = '.method private handleScreenSchemeChange(Z)V'
+    if smali.count(anchor) != 1:
+        raise Skip(f'{anchor} 有 {smali.count(anchor)} 处（应为 1）')
+    for field in ('mColorSchemeCTLevel:I',):
+        if f'.field private {field}' not in smali and f'.field private final {field}' not in smali:
+            raise Skip(f'没有字段 {field}')
+    if not COLOR_CALL.search(smali):
+        raise Skip('找不到 handleScreenSchemeChange 的调用点')
+    smali = smali.replace(anchor, COLOR_HELPER + anchor, 1)
+    return COLOR_CALL.sub(lambda m: m.group(0) + '    invoke-direct {p0}, Lcom/android/server/display/'
+                          'DisplayFeatureManagerService;->tb710fuSyncColorTemperature()V\n', smali)
+
+
+PATCHES = (('eyecare', MARK, patch_eyecare), ('color', COLOR_MARK, patch_color))
+
+
+def patch_smali(smali):
+    """Apply every patch whose anchors are there; returns (text, applied names, {skipped name: reason})."""
+    applied, skipped = [], {}
+    for name, _, fn in PATCHES:
+        try:
+            smali = fn(smali)
+            applied.append(name)
+        except Skip as e:
+            skipped[name] = str(e)
+    return smali, applied, skipped
+
+
 def build(jar, out_jar, work):
     """Patched copy of jar at out_jar; returns what happened (for framework.json). out_jar is only written when
     patched. The work directory is removed afterwards, also on failure."""
     src_sha = hashlib.sha256(open(jar, 'rb').read()).hexdigest()
-    res = {'patched': False, 'source_sha256': src_sha}
+    res = {'patched': False, 'source_sha256': src_sha, 'applied': [], 'skipped': {}}
     t = miuicamera.tools()
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
@@ -146,10 +267,9 @@ def build(jar, out_jar, work):
             res['reason'] = f'{CLASS} 有 {len(hits)} 份（应为 1）'
             return res
         cls = os.path.join(dec, hits[0])
-        try:
-            text = patch_smali(open(cls, encoding='utf-8').read())
-        except Skip as e:
-            res['reason'] = str(e)
+        text, res['applied'], res['skipped'] = patch_smali(open(cls, encoding='utf-8').read())
+        if not res['applied']:
+            res['reason'] = '；'.join(f'{k}：{v}' for k, v in res['skipped'].items())
             return res
         open(cls, 'w', encoding='utf-8').write(text)
         rebuilt = os.path.join(work, 'rebuilt.jar')
@@ -157,8 +277,9 @@ def build(jar, out_jar, work):
         dex = miuicamera._dex_of(hits[0])
         with zipfile.ZipFile(rebuilt) as r:
             new = r.read(dex)
-        if MARK.encode() not in new:
-            raise SourceError('miui-services：重新打包后的 dex 里没有补丁标记')
+        for name, mark, _ in PATCHES:
+            if name in res['applied'] and mark.encode() not in new:
+                raise SourceError(f'miui-services：重新打包后的 dex 里没有 {name} 的补丁标记')
         unaligned = os.path.join(work, 'unaligned.jar')
         miuicamera.repack(jar, unaligned, {dex: new}, drop=None, label='miui-services')
         aligned = os.path.join(work, 'aligned.jar')
