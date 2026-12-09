@@ -26,7 +26,7 @@
 | 项目 | 要求 |
 |---|---|
 | 平板 | TB710FU。原厂系统任意版本都可以先跑 `check`；ABL 必须信任 AOSP 测试密钥（`check` 会告诉你） |
-| 电脑 | Linux（构建已在 Ubuntu 上完整跑通）或 macOS（`check` / `backup` / `pull` 实测过，构建步骤用的是同样的工具）。Windows：用[刷机工具包](../kit/README.md)（原生运行，9008 走 WinUSB），见下面的「Windows：用刷机工具包」；不支持 WSL |
+| 电脑 | Linux 或 macOS（都有完整两阶段刷入的真机记录：#86、#117 / #84）。Windows：用[刷机工具包](../kit/README.md)（原生运行，9008 走 WinUSB），见下面的「Windows：用刷机工具包」；不支持 WSL |
 | 磁盘 | 建议至少 150 GB 空闲：完整备份约 25 GB、联想包 7–8 GB、小米 OTA 约 10 GB、导入后 12 GB、构建中间产物和刷机包约 40 GB、写入时读回 super 约 11 GB |
 | Python | 3.8 以上，只用标准库 |
 | 工具 | `e2fsprogs`、`erofs-utils`（`mkfs.erofs` 需支持 `--tar`）、`lz4`、`7zz` 或 `7z`（读 .7z 包）、[bkerler/edl](https://github.com/bkerler/edl)、[GitHub CLI](https://cli.github.com/)（`gh`，已 `gh auth login`，用来提交报告） |
