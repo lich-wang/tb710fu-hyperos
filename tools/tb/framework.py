@@ -5,7 +5,8 @@ Every change and its reason is listed in docs/porting.md ("框架侧"). In short
               product/pangu/system and mi_ext's system permission file moved in (Xiaomi's vendor overlays them at
               boot, the Lenovo vendor does not); Lenovo Tab Pen Plus and magnetic cover (hall_irq) key layouts
               (double tap to wake goes through the vendor touchstub, #119)
-  system_ext  miui-services.jar patched: Xiaomi eye-care settings also drive the AOSP night display
+  system_ext  miui-services.jar patched: Xiaomi eye-care settings also drive the AOSP night display;
+              lib64/libmiinputflinger.so: vertical test of the edge back gesture gets a 20 px minimum (#141)
   product     mi_ext/product merged in (same reason as pangu); build.prop: 4 KiB pages, no lcd_density,
               Xiaomi Pad 8 identity taken from the yupei odm (the Lenovo odm would otherwise make the device
               "TB710FU" to the Xiaomi framework), stylus on, skiagl;
@@ -22,7 +23,7 @@ import errno, glob, json, os, re, shutil, stat, subprocess, sys, tarfile, time, 
 from pathlib import Path
 from xml.dom import minidom
 
-from . import face, layout, miuicamera, miuiservices
+from . import face, layout, miuicamera, miuiinput, miuiservices
 from .vendor import DISPLAYFEATURE_VERSION, PEN_FEATURES
 from .backup import file_sha256
 from .sources import WORK, SourceError
@@ -460,6 +461,25 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         print(f'  ⚠ {label}补丁跳过（{why}）：这一项不起作用', flush=True)
         changes['system_ext'].append(f'{label}补丁跳过：{why}')
 
+    # system_ext: the Lenovo panel reports the right edge clamped for the first samples, which the Xiaomi input
+    # dispatcher takes for a vertical swipe and hands to the app: give its vertical test a 20 px minimum (#141).
+    print('  system_ext：右侧边缘返回手势（libmiinputflinger 竖直判定加 20 px 下限）…', flush=True)
+    lib = os.path.join(E.root, miuiinput.REL)
+    if not os.path.isfile(lib):
+        raise SourceError(f'system_ext 里没有 {miuiinput.REL}：这个小米版本没核对过')
+    try:
+        mi = miuiinput.patch(lib)
+        for f in (lib + '.fsv_meta',):
+            if os.path.isfile(f):
+                os.remove(f)
+                mi['removed'] = os.path.relpath(f, E.root)
+        changes['system_ext'].append(f'{miuiinput.REL}：侧滑返回的竖直判定加 20 px 下限（#141）')
+    except miuiinput.Skip as e:
+        mi = {'skipped': str(e)}
+        print(f'  ⚠ 右侧边缘返回手势补丁跳过（{e}）：这一项不起作用', flush=True)
+        changes['system_ext'].append(f'右侧边缘返回手势补丁跳过：{e}')
+    e_changed = ms['patched'] or 'sha256' in mi
+
     # system
     edit_lines(os.path.join(sysroot, 'build.prop'), lambda ls: system_prop(ls, debug))
     changes['system'].append('build.prop: media.settings.xml 注释掉' + ('；调试版 adb' if debug else ''))
@@ -601,8 +621,8 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
 
     # images
     res = {'xiaomi': xiaomi_dir, 'version': info['version'], 'find_device': keep_finddevice, 'debug': debug,
-           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'images': {}}
-    for st in (S, P) + ((E,) if ms['patched'] else ()):
+           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'images': {}}
+    for st in (S, P) + ((E,) if e_changed else ()):
         print(f'  打包 {st.name}（EROFS lz4hc）…', flush=True)
         t0 = time.time()
         n = st.mkfs(os.path.join(out, f'{st.name}.img'))
@@ -611,7 +631,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         if st.skipped:
             print(f'    没打包 {len(st.skipped)} 个 macOS 访达元数据文件（{", ".join(st.skipped[:3])}…）', flush=True)
     rmtree(M)
-    if not ms['patched']:
+    if not e_changed:
         shutil.copyfile(img['system_ext'], os.path.join(out, 'system_ext.img'))
     for n in ('system', 'system_ext', 'product'):
         p = os.path.join(out, f'{n}.img')

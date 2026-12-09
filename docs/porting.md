@@ -188,6 +188,14 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       改为解释/JIT），以及这些文件和 jar 的 `.fsv_meta`（为旧文件生成的 fs-verity 元数据；没有 `.fsv_meta` 的文件是普通文件，
       product 里的文件都没有）；
     - 真机（2026-12-04，519，贡献者第一版）：蓝光过滤滑块生效、纸质纹理保持、开机无 `VerifyError`。
+  - **system_ext**：`lib64/libmiinputflinger.so` 打侧滑返回补丁（#141，`tools/tb/miuiinput.py`）。
+    手指在 GestureStubLeft/Right 上按下后移动时，小米输入分发 `MiInputDispatcherStubImpl::checkPenetrateStateLocked`
+    按位移判断：dy > 2·dx 就把事件流交给下面的应用（返回手势收到 ACTION_CANCEL），dx ≥ 20 px 且 2·dx ≥ dy 才认作手势；竖直判定没有最小距离。
+    联想触摸屏在右边缘把横向坐标卡在最大值（原始 31999 / 0..32000），从右边缘开始的滑动头几帧横向不变、手指沿边缘抖 1–5 px，
+    于是 dx = 0、dy = 1 就判成竖直滑动，大部分右侧返回被取消；左边缘不卡、正常（参考平板抓的 55 次右侧滑动里 44 次第一帧就被交给应用）。
+    补丁把竖直判定改成 dy > max(2·dx, 20)，和横向判定的 20 px 对称；小于 20 px 的移动保持未决、下一帧再判，和原来一样。
+    做法：函数里的 `fadd s1, s2, s2; fcmp s0, s1; b.le <横向判定>` 改成跳到可执行段末尾（到下一页前的零填充）新加的 6 条指令，
+    段的 p_filesz/p_memsz 相应加长；按动态符号找函数、按指令序列找位置，找不到或不唯一就跳过（原因写进 framework.json 的 `miuiinput`）。
   - **product**：
     - mi_ext/product 合并进来，原因同上；
     - `build.prop`：`pagesize.max=4096`（联想内核是 4K 页），去掉 `lcd_density`，并入 mi_ext 的属性（并入的行也按上面改，同名键后者生效）、手写笔、skiagl。不再给 `ro.build.version.incremental` 加 `.DEV`：OS4.0.12.0 起 mi_ext 里的同名键一直把它覆盖掉，实际从未生效，参考平板上小米账号照常登录；查找设备卡住的原因是缺 IMTService（#89、#102），不靠把系统标成开发版绕过（#116）；
