@@ -67,7 +67,8 @@ python3 tools/tb710fu.py doctor --usb                 # 9008 实操：按提示�
   - `OS4.0.5.0.XPZCNXM`：
     `https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.5.0.XPZCNXM/yupei-ota_full-OS4.0.5.0.XPZCNXM-user-17.0-4fe489f542.zip`
 
-  文件名最后的 10 位十六进制是 md5 的前 10 位，`--verify-downloads` 会核对。大文件用 `aria2c -c -x 16 -s 16 <地址>`（可断点续传）。
+  文件名最后的 10 位十六进制是 md5 的前 10 位，`--verify-downloads` 会核对。大文件用 `aria2c --async-dns=false -c -x 16 -s 16 <地址>`（可断点续传）。
+  `--async-dns=false` 让 aria2c 用系统的 DNS：它自带的解析器在走代理（假 IP DNS）的网络上会一直卡在 `Resolving hostname`。
   下面命令里的版本号换成你下载的那个。
 - **小米软件人脸解锁**（自动）：`framework` 自己下载，不用手动准备。先从红米平板 Pro 官方包里只取装着它的那几段（约 45 MB，
   要 erofs-utils 1.8 以上的 `dump.erofs`），不行再从本项目 Release [`face-1.45.2`](https://github.com/lich-wang/tb710fu-hyperos/releases/tag/face-1.45.2)

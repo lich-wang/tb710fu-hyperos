@@ -25,7 +25,7 @@ import xml.etree.ElementTree as ET
 from . import layout
 from . import avb, backup as backup_mod, check
 from .flash import UNIQUE, confirm, file_sha256, forget_record, overlaps, raw_vbmeta, short_serial
-from .sources import WORK, SourceError
+from .sources import WORK, SourceError, aria2_cmd
 
 TABLE = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stock_495.json')))
 SS = layout.SECTOR
@@ -48,8 +48,9 @@ def fetch(path=None):
     if not path and not (os.path.exists(dest) and os.path.getsize(dest) == a['bytes']):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         print(f'下载联想官方 {TABLE["version"]} 线刷包（{a["bytes"] / 2**30:.1f} GiB，可以断点续传）…\n  {a["url"]}', flush=True)
-        if shutil.which('aria2c'):
-            cmd = ['aria2c', '-c', '-x', '8', '-s', '8', '--max-tries=0', '--retry-wait=10', '--file-allocation=none',
+        aria2 = aria2_cmd()
+        if aria2:
+            cmd = aria2 + ['-c', '-x', '8', '-s', '8', '--max-tries=0', '--retry-wait=10', '--file-allocation=none',
                    '--auto-file-renaming=false', '--console-log-level=warn', '--summary-interval=60',
                    '-d', os.path.dirname(dest), '-o', os.path.basename(dest), a['url']]
         else:

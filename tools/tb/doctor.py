@@ -219,13 +219,13 @@ def check_downloads(r, verify, loader=None):
     if not found:
         name, size, _, url = XIAOMI[0]
         r.fail(f'没有小米底包（验证过的：{"、".join(n.split("-")[2] for n, *_ in XIAOMI)}）',
-               f'下载最新的到 work/：{url}\n       （{size} 字节；建议 aria2c -c -x 16 -s 16 <地址>）')
+               f'下载最新的到 work/：{url}\n       （{size} 字节；建议 aria2c --async-dns=false -c -x 16 -s 16 <地址>）')
     elif found[0][1] != XIAOMI[0][0]:
         r.note(f'有更新的验证过的小米底包：{XIAOMI[0][0].split("-")[2]}', f'可以下载：{XIAOMI[0][3]}')
     for p, name, size, md5p in found:
         got = os.path.getsize(p)
         if got != size:
-            r.fail(f'{p} 大小 {got}，应为 {size}（没下完？）', 'aria2c -c 断点续传')
+            r.fail(f'{p} 大小 {got}，应为 {size}（没下完？）', 'aria2c --async-dns=false -c 断点续传')
         elif verify:
             print(f'     校验 md5（{size / 2**30:.1f} GiB，要一会儿）…', flush=True)
             if md5_prefix(p).startswith(md5p):

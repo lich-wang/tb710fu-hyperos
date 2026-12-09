@@ -14,7 +14,7 @@ Either way the APK must match APK_SHA256. The result is cached in work/face/.
 import bz2, hashlib, http.client, lzma, os, shutil, subprocess, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from .sources import WORK, SourceError
+from .sources import WORK, SourceError, aria2_cmd
 
 APK_NAME = 'Biometric-1.45.2-dizi-OS3.0.308.0.WNSCNXM.apk'
 APK_BYTES = 76480854
@@ -145,10 +145,22 @@ def _official(dest):
 
 
 def _release(dest, tries=20):
-    """Plain HTTPS with resume (Range) and retries: aria2c / curl differ per platform, and GitHub downloads break off
-    often enough on some networks that a resumable loop matters more than parallel connections."""
+    """aria2c when there is one (several connections, resume), else plain HTTPS with resume (Range) and retries."""
     print(f'  从本项目 Release 下载：{RELEASE_URL}', flush=True)
     part = dest + '.part'
+    aria2 = aria2_cmd()
+    if aria2:
+        r = subprocess.run(aria2 + ['-c', '-x', '4', '-s', '4', '--max-tries=10', '--retry-wait=5', '--connect-timeout=30',
+                                    '--file-allocation=none', '--auto-file-renaming=false', '--allow-overwrite=true',
+                                    '--console-log-level=warn', '--summary-interval=30',
+                                    '-d', os.path.dirname(part), '-o', os.path.basename(part), RELEASE_URL])
+        if r.returncode == 0 and os.path.exists(part) and os.path.getsize(part) == APK_BYTES:
+            os.replace(part, dest)
+            return
+        print('  aria2c 没下完，改用 Python 自带的下载接着来', flush=True)
+        for leftover in (part, part + '.aria2'):          # aria2c's partial file has holes: start the plain download over
+            if os.path.exists(leftover):
+                os.remove(leftover)
     last = None
     for _ in range(tries):
         have = os.path.getsize(part) if os.path.exists(part) else 0

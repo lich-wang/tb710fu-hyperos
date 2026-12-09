@@ -7,7 +7,7 @@ Both expose the same small interface used by the check:
   read_range(name, offset, length) -> bytes
 Nothing here writes to the device.
 """
-import glob, hashlib, json, os, platform, re, shlex, shutil, subprocess, tempfile
+import glob, hashlib, json, os, platform, re, shlex, shutil, subprocess, sys, tempfile
 
 from . import layout
 
@@ -25,6 +25,26 @@ KNOWN_LOADERS = {   # sha256 -> description
 
 class SourceError(Exception):
     pass
+
+
+_ARIA2 = {}
+
+
+def aria2_cmd():
+    """aria2c with the options every call needs, or None (also on Cygwin, where the kit's aria2c is a native Windows
+    program that cannot use Cygwin paths). --async-dns=false makes a c-ares build use the system resolver: its own
+    resolver hangs behind proxies with a fake-IP DNS and does not know Cygwin's DNS servers (same as kit/envcheck.py)."""
+    if 'cmd' not in _ARIA2:
+        a = None if sys.platform == 'cygwin' else shutil.which('aria2c')
+        if a:
+            try:
+                out = subprocess.run([a, '--version'], capture_output=True, text=True, timeout=30).stdout
+            except (OSError, subprocess.SubprocessError):
+                out = ''
+            _ARIA2['cmd'] = [a] + (['--async-dns=false'] if 'Async DNS' in out else [])
+        else:
+            _ARIA2['cmd'] = None
+    return list(_ARIA2['cmd']) if _ARIA2['cmd'] else None
 
 
 def sha256(data):
