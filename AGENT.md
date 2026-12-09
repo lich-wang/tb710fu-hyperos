@@ -6,7 +6,7 @@
 - **新流程还在测试**：作者的参考平板和多位测试者的平板（原厂 ZUXOS 1.5.04.495 / 470 / 519 / 2.5.02.089，macOS、Linux、Windows 刷机工具包）
   已真机两阶段刷入成功，列表见 README 的「状态」；`restore`（写回自己的备份）还没有完整的真机记录。每台平板情况可能不同，用户是来帮忙做真机测试的。
   开始前把这件事告诉用户，确认用户接受变砖、清空数据的风险。
-- **电脑**：macOS、Linux 直接用本仓库；Windows 用刷机工具包（`kit/README.md`）。**不支持 WSL**（经 usbipd-win 写入平板会失败，把平板写成一半，#79、#145），工具在 WSL 里会拒绝连接平板。
+- **电脑**：macOS、Linux 直接用本仓库；Windows 用刷机工具包（`kit/README.md`）。
 - 本文件是你的**规程**；步骤和背景以 [`docs/testing.md`](docs/testing.md) 为准，原理见 [`docs/boot-chain.md`](docs/boot-chain.md)、[`docs/porting.md`](docs/porting.md)。开始前读完这几份。
 - 以前的旧方案（HyperOS 3 移植包 + v3 启动链）已不再维护，仓库里也没有了。用户提到旧方案时，说明这一点，改用新流程。
 - 用户通常不是 Android / Linux 底层专家。用用户的语言交流，说清楚每一步做什么、为什么、风险在哪。

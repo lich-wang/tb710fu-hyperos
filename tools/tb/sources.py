@@ -126,23 +126,6 @@ def find_loader(given=None):
                       '或者用 --loader 指定联想官方线刷包里的 xbl_s_devprg_ns.melf。')
 
 
-def wsl_version():
-    """2 inside WSL2, 1 inside WSL1, None elsewhere. WSL is not supported: 9008 writes through usbipd-win fail (#79, #145)."""
-    if platform.system() != 'Linux':
-        return None
-    try:
-        rel = open('/proc/sys/kernel/osrelease').read().lower()
-    except OSError:
-        rel = platform.release().lower()
-    if 'microsoft' not in rel and not os.environ.get('WSL_DISTRO_NAME'):
-        return None
-    return 2 if ('wsl2' in rel or 'microsoft-standard' in rel) else 1
-
-
-WSL_UNSUPPORTED = ('不支持在 WSL 里操作平板：经 usbipd-win 转发时写分区收不到平板的确认，会把平板写成一半（#79、#145）。'
-                   'Windows 请用刷机工具包（kit/README.md，原生 9008，构建也在工具包里）')
-
-
 def usb_mode():
     """'9008', '900e', None, or 'unknown' when it cannot be detected (edl is the real check)."""
     try:
@@ -174,8 +157,6 @@ class EdlSource:
 
     def __init__(self, loader, logfile):
         self.loader, self.logfile = loader, logfile
-        if wsl_version():
-            raise SourceError(WSL_UNSUPPORTED)
         mode = usb_mode()
         if mode == '900e':
             raise SourceError('平板在 900E（内核崩溃转储模式），不是 9008。拔线，长按电源 15–20 秒关机，'

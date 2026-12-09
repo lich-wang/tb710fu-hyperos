@@ -76,11 +76,7 @@ def install_hint(mac, linux):
 def check_computer(r):
     print('\n[电脑与工具]')
     system = platform.system()
-    wsl = sources.wsl_version()
-    if wsl:
-        r.fail(f'系统是 Windows WSL{wsl}：不支持（经 usbipd-win 写平板收不到确认，会把平板写成一半，#79、#145）',
-               'Windows 用刷机工具包（kit/README.md）：原生 9008、自带构建环境')
-    elif system in ('Darwin', 'Linux'):
+    if system in ('Darwin', 'Linux'):
         r.ok(f'系统 {system} {platform.release()}（{platform.machine()}）')
     elif system == 'Windows':
         r.fail('Windows 上不能直接用：构建要 Linux 的 e2fsprogs / erofs-utils，还要保留文件属主、权限和 SELinux 标签',
@@ -330,9 +326,6 @@ def guide_9008():
 
 def usb_practice(r, loader=None, timeout=180):
     print('\n[9008 实操]')
-    if sources.wsl_version():
-        r.fail('WSL 里不操作平板', sources.WSL_UNSUPPORTED)
-        return
     mode = sources.usb_mode()
     if mode == '9008':
         print('  平板已经在 9008（继续用它测通信）')

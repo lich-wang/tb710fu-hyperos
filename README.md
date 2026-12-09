@@ -27,7 +27,7 @@
 别的原厂版本、别的电脑还欢迎继续测，步骤见 **[docs/testing.md](docs/testing.md)**，
 结果用 [刷机报告](https://github.com/lich-wang/tb710fu-hyperos/issues/new?template=flash-report.yml) 提交（成功、失败、只跑到 `check` 都有用）。
 
-电脑：macOS、Linux；Windows 用下面的刷机工具包（不支持 WSL：经 usbipd-win 写入平板会失败，见 #79、#145）。
+电脑：macOS、Linux；Windows 用下面的刷机工具包。
 
 > **不想自己装环境**：用 Windows / macOS 刷机工具包（[Releases](https://github.com/lich-wang/tb710fu-hyperos/releases) 下载，说明见 [kit/README.md](kit/README.md)）。
 > 解压后双击启动脚本，文字界面里按菜单：环境检查自动下载全部依赖 → 自动下载小米官方包 → 备份 → 本机构建 → 进 9008 刷入
