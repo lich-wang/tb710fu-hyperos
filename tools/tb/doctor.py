@@ -79,7 +79,8 @@ def check_computer(r):
     wsl = sources.wsl_version()
     if wsl == 2:
         r.ok(f'系统 Windows WSL2 {platform.release()}（{platform.machine()}）')
-        r.note('WSL2 这条路还没有人真机走通过', '遇到问题按 docs/testing.md 提刷机报告，写明是 WSL2')
+        r.note('WSL2 里写入平板实测不可用（经 usbipd-win 写分区收不到平板的确认，#79、#145）：只用来构建和只读的 check / backup',
+               '写入（flash、restore、restore-stock）用 Windows 刷机工具包（kit/README.md），已构建好的 work/out/<刷机包> 复制过去即可，见 docs/testing.md 的「Windows（WSL2）」')
     elif wsl == 1:
         r.fail('系统是 WSL1：USB 设备挂不进来、构建工具也跑不全',
                '在 Windows 里 wsl --set-version <发行版> 2（或 wsl --install -d Ubuntu 装一个新的），见 docs/testing.md')
@@ -87,9 +88,9 @@ def check_computer(r):
         r.ok(f'系统 {system} {platform.release()}（{platform.machine()}）')
     elif system == 'Windows':
         r.fail('Windows 上不能直接用：构建要 Linux 的 e2fsprogs / erofs-utils，还要保留文件属主、权限和 SELinux 标签',
-               '在 WSL2（Ubuntu）里运行本工具，见 docs/testing.md 的「Windows（WSL2）」')
+               'Windows 用刷机工具包（kit/README.md）：它带好了构建环境和 9008 驱动，不要在 WSL2 里写入平板（见 docs/testing.md）')
     else:
-        r.fail(f'系统 {system}：暂不支持', '用 macOS、Linux，或 Windows 的 WSL2')
+        r.fail(f'系统 {system}：暂不支持', '用 macOS、Linux，或 Windows 刷机工具包')
     if sys.version_info >= (3, 8):
         r.ok(f'Python {platform.python_version()}')
     else:
@@ -124,7 +125,7 @@ def check_computer(r):
         r.fail(f'edl 跑不起来（{edl}）', sources.edl_install_hint())
     else:
         if len(launch) == 1 or 'edl_launch:' in out:
-            r.note('edl 直接运行，没有延长写入后等平板确认的时间（WSL2 等经 usbip 转发 USB 时，写大分区可能报 Error:{}，#82）',
+            r.note('edl 直接运行，没有延长写入后等平板确认的时间（USB 转发、慢的 USB 集线器下写大分区可能报 Error:{}，#82）',
                    f'edl 装在 tools/venv：{sources.edl_install_hint()}')
         commit = sources.edl_commit(edl)
         if commit == sources.EDL_COMMIT:
