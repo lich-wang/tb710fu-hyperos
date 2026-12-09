@@ -448,10 +448,12 @@ def _pull_needs_backup(argv):
     """True when `pull` in menu `a` would invoke do_backup() (which requires 9008/edl outside Cygwin)."""
     if '-h' in argv or '--help' in argv:
         return False
+    # same order as cmd_pull(): --package, then --backup, then --new-backup / the latest complete backup
+    if any(a in ('--package', '--backup') or a.startswith(('--package=', '--backup=')) for a in argv[1:]):
+        return False
     if '--new-backup' in argv:
         return True
-    has_src = any(a in ('--package', '--backup') or a.startswith(('--package=', '--backup=')) for a in argv[1:])
-    return not has_src and not any(_backup_complete(p) for p in glob.glob(os.path.join(WORK, 'backup', '*', 'backup.json')))
+    return not any(_backup_complete(p) for p in glob.glob(os.path.join(WORK, 'backup', '*', 'backup.json')))
 
 
 def _backup_complete(path):
