@@ -336,6 +336,10 @@ def _build(out, prof, slot, rb, verity, lenovo_dir, vendor_dir, framework_dir, b
     os.makedirs(work, exist_ok=True)
     res = {'device': prof['device'], 'slot': slot, 'rollback': rb, 'verity': verity, 'inputs': {
         'lenovo': lenovo_dir, 'vendor': vendor_dir, 'framework': framework_dir, 'backup': backup_dir}, 'checks': []}
+    # the build records as they were when these images were made: package checks them, so a vendor / framework rebuilt
+    # afterwards (whose json then describes other images) is caught instead of trusted
+    res['input_records'] = {k: file_sha256(os.path.join(d, f'{k}.json'))
+                            for k, d in (('vendor', vendor_dir), ('framework', framework_dir))}
     print(f'启动链：{out}')
 
     # 1. the Lenovo vbmeta must have the same chain layout as the device

@@ -58,6 +58,15 @@ def build(find_dir=None, nofind_dir=None, allow_debug=False):
     if not find_dir or not nofind_dir:
         raise SourceError('要两份启动链：tb710fu.py framework 和 framework --no-finddevice，各自再跑 bootchain')
     bc = {k: json.load(open(os.path.join(d, 'bootchain.json'))) for k, d in (('find', find_dir), ('nofind', nofind_dir))}
+    for k in bc:
+        rec = bc[k].get('input_records')
+        if not rec:
+            raise SourceError(f'{k} 的启动链是旧版工具构建的（没记 vendor / framework 的构建记录）：重跑那份 bootchain')
+        for what, sha in rec.items():
+            j = os.path.join(bc[k]['inputs'][what], f'{what}.json')
+            if not os.path.exists(j) or file_sha256(j) != sha:
+                raise SourceError(f'{k} 的启动链构建之后，{what} 又重新构建过（{j} 变了）：'
+                                  f'启动链里还是旧的 {what}，重跑那份 bootchain 再 package')
     fwv = {k: json.load(open(os.path.join(bc[k]['inputs']['framework'], 'framework.json'))) for k in bc}
     if bc['find']['device'] != bc['nofind']['device'] or bc['find']['rollback'] != bc['nofind']['rollback']:
         raise SourceError('两份启动链不是同一台设备的')
@@ -73,7 +82,7 @@ def build(find_dir=None, nofind_dir=None, allow_debug=False):
     face = {k: bool(fwv[k].get('face_unlock')) for k in fwv}
     if face['find'] != face['nofind']:
         raise SourceError(f'两份框架一份带人脸解锁、一份不带（find={face["find"]}，nofind={face["nofind"]}）：'
-                          '多半是其中一次没下载到人脸 APK，重跑那一次 framework')
+                          '多半是其中一次没下载到人脸 APK，重跑那一次 framework 和对应的 bootchain')
     for n in COMMON + ('vendor', 'odm', 'vendor_dlkm', 'system_dlkm', 'system', 'system_ext'):
         a, b = bc['find']['images'][n]['sha256'], bc['nofind']['images'][n]['sha256']
         if a != b:
