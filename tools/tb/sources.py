@@ -127,7 +127,7 @@ def find_loader(given=None):
 
 
 def wsl_version():
-    """2 inside WSL2, 1 inside WSL1, None elsewhere (Windows users run this tool in WSL2)."""
+    """2 inside WSL2, 1 inside WSL1, None elsewhere. WSL is not supported: 9008 writes through usbipd-win fail (#79, #145)."""
     if platform.system() != 'Linux':
         return None
     try:
@@ -139,31 +139,8 @@ def wsl_version():
     return 2 if ('wsl2' in rel or 'microsoft-standard' in rel) else 1
 
 
-def windows_drive(path):
-    """Inside WSL: the filesystem type when `path` lives on a Windows drive (drvfs / 9p), else None.
-
-    Decided by the mount the path is on (/proc/self/mountinfo), not by a /mnt/ prefix: the automount root can be
-    changed in wsl.conf, and `wsl --mount` puts real ext4 disks under /mnt/wsl."""
-    if not wsl_version():
-        return None
-    real = os.path.realpath(path)
-    best, fstype = '', None
-    try:
-        for line in open('/proc/self/mountinfo'):
-            left, _, right = line.partition(' - ')
-            mnt = left.split()[4].replace('\\040', ' ')
-            if (real == mnt or real.startswith(mnt.rstrip('/') + '/')) and len(mnt) >= len(best):
-                best, fstype = mnt, right.split()[0]
-    except (OSError, IndexError):
-        return None
-    return fstype if fstype in ('drvfs', '9p', 'v9fs') else None
-
-
-# How a 9008 device reaches WSL2: usbipd-win on the Windows side. The tablet re-enumerates every time it enters
-# 9008 (and after each reset), so the attach has to be the auto-attach kind.
-WSL_USB_STEPS = ('在 Windows 里（管理员 PowerShell）：winget install --interactive --exact dorssel.usbipd-win（安装要重启时会先问你）；平板进 9008 后 usbipd list 找到 05c6:9008 的 BUSID，'
-                 'usbipd bind --busid <BUSID>（每个 USB 口只要一次），再 usbipd attach --wsl --busid <BUSID> --auto-attach'
-                 '（窗口一直开着，平板每次重新进 9008 会自动挂进 WSL）')
+WSL_UNSUPPORTED = ('不支持在 WSL 里操作平板：经 usbipd-win 转发时写分区收不到平板的确认，会把平板写成一半（#79、#145）。'
+                   'Windows 请用刷机工具包（kit/README.md，原生 9008，构建也在工具包里）')
 
 
 def usb_mode():
@@ -197,14 +174,15 @@ class EdlSource:
 
     def __init__(self, loader, logfile):
         self.loader, self.logfile = loader, logfile
+        if wsl_version():
+            raise SourceError(WSL_UNSUPPORTED)
         mode = usb_mode()
         if mode == '900e':
             raise SourceError('平板在 900E（内核崩溃转储模式），不是 9008。拔线，长按电源 15–20 秒关机，'
                               '再按住音量+插线进 9008。')
         if mode is None:
             raise SourceError('没检测到 9008 设备。进入 9008：已 root 的系统里 `adb reboot edl`；'
-                              '或拔线 → 长按电源 15–20 秒关机 → 按住音量+插线。'
-                              + (f'WSL 里还要把设备挂进来：{WSL_USB_STEPS}。' if wsl_version() else ''))
+                              '或拔线 → 长按电源 15–20 秒关机 → 按住音量+插线。')
         out = self.edl('printgpt', ok=r'Parsing Lun 0')
         self.sahara = layout.sahara_info(out)
         self.parts = layout.parse_printgpt(out)
