@@ -146,7 +146,8 @@ def cmd_vendor(a):
 
 def cmd_framework(a):
     try:
-        out, res = framework.build(a.xiaomi, keep_finddevice=not a.no_finddevice, debug=a.debug)
+        out, res = framework.build(a.xiaomi, keep_finddevice=not a.no_finddevice, debug=a.debug, face_apk=a.face_apk,
+                                   with_face=not a.no_face)
     except sources.SourceError as e:
         sys.exit(f'\n{e}')
     return 0 if framework.report(out, res) else 1
@@ -248,6 +249,8 @@ def main():
     f.add_argument('--no-finddevice', action='store_true',
                    help='去掉"查找设备"：清数据后第一次开机向导用（否则激活检查过不去）')
     f.add_argument('--debug', action='store_true', help='调试版：开机就有免授权 adb')
+    f.add_argument('--face-apk', help='小米软件人脸解锁 APK 的本地文件（默认自动从小米官方包或本项目 Release 下载，按 sha256 核对）')
+    f.add_argument('--no-face', action='store_true', help='不启用人脸解锁（隐藏设置里的入口）')
     c = sub.add_parser('bootchain', help='启动链 + 各分区 verity，按设备回滚索引用测试密钥签名')
     c.add_argument('--lenovo', help='pull 的输出目录（默认最新）')
     c.add_argument('--vendor-dir', help='vendor 的输出目录（默认最新）')

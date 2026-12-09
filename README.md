@@ -58,6 +58,7 @@
 | 查找设备不再卡死 | vendor 加空的 IMTService，查找设备主页能进出、小米云服务同步正常 | #103 |
 | 小米账号登录 | 保留查找设备组件（只为账号能登录）；框架不加 `.DEV`、mi_ext 属性按 TB710FU 改 | #63 #125 |
 | 关掉系统自带更新 | 去掉 `app/Updater`，避免装上小米平板 8 Pro 的 OTA | #53 |
+| 人脸解锁 | 小米软件人脸（`com.miui.face`，不走 TEE），取自红米平板 Pro 官方包；`framework` 自动下载（按段约 45 MB，不行再用本项目 Release），按 sha256 核对 | #126 |
 
 ### 刷机工具：已完成
 
@@ -80,7 +81,6 @@
 |---|---|---|
 | 色彩风格 / 色温 | 未完成：displayfeature HAL 已常驻，但要联想内核没有的 `mi_display` 节点 | #139 |
 | 查找设备开关 | 已知限制：`uDevId` 来自小米 TEE（MiTEE），开关打不开 | #89 |
-| 人脸解锁 | 已知限制：小米人脸要 MiTEE 里的 TA；在试联想 vendor 自带的 QTI Face3D HAL | #126 |
 | 小爱同学语音唤醒 | 已知限制：缺小米 MiSoundModel HAL 和配套音频栈 | #140 |
 | WPS Office PC 白屏 | 未完成：缺 `mslg_app` SELinux 域和小米容器服务 | #137 |
 | 原装键盘麦克风静音键 | 未完成：键盘 `17ef:187f` 缺按键映射 | #135 |

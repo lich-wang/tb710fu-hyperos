@@ -204,12 +204,24 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     - **去掉系统自带更新 `app/Updater`（#49）**：它把平板当成小米平板 8（yupei），会下载 yupei 的官方 OTA（带 SM8750 的底层固件和 vendor），
       在这台平板上要么校验失败，要么把不匹配的固件写进另一个槽。升级改走本项目。`system_ext/bin/miupdater`（只在
       `persist.sys.cota.partition` 被设置时，往 `opcust` / `opconfig` / `md1img_a` 写运营商定制包）没去掉：这几个分区 TB710FU 上都没有。
-  - 不再需要 `sepolicy_compat.cil`、移植包的 PearlBiometric 人脸，以及 lwky 的分辨率、窗口规则、智能充电、机型伪装。
+  - 不再需要 `sepolicy_compat.cil`，以及 lwky 的分辨率、窗口规则、智能充电、机型伪装。
   - OS4.0.12.0（2026-11-03，和 4.0.5.0 同一个 Android 基线 `CP2A.260605.016`，只换了小米自己的增量）：`framework` 不用改代码。
     小米相机的混淆类名变了（角色表 `r6.1/e` → `s6.1/d`，persist 自检 `E1/Y0` → `F1/R0`），按日志字符串 / 未混淆类名定位仍各找到唯一一处；
     `app/Updater` 位置没变。真机（装着 Freedom，`flash --stage system`）进桌面正常，`verifiedbootstate=green`。
   - OS4.0.5.0 实测（3 分 36 秒）：和小米原镜像逐项比对，system 只有 `build.prop` 内容变了、新增 10 个条目；product 只有 `etc/build.prop` 变了，删掉 pangu（24 个条目）、新增 mi_ext 的 139 个条目。所有共有路径的元数据都不变，新增条目都有指定的元数据。
-  - 人脸解锁不可用：yupei 声明的是小米 TEE 人脸，联想 vendor 没有小米人脸服务；`device_features/yupei.xml` 的人脸地区列表清空、人脸开关关掉，设置里不再出现会闪退的人脸入口（#118）。联想 vendor 里那套 QTI Face3D HAL 原厂也没启用，没接。
+  - **人脸解锁（#126）**：yupei 的人脸是 vendor/odm 的 `mifaced` + 小米 TEE 里的 TA，联想固件上跑不了。小米没有 TEE 人脸的平板用的是
+    **软件人脸 `com.miui.face`**（系统应用，平台证书签名、system uid，自己做比对）。`framework` 把它放进 product 的 `app/Biometric`，
+    并把 `device_features/yupei.xml` 的 `support_tee_face_unlock` 改成 `false`（小米框架 `MiuiFaceManager` 就走不需要 TEE 的路径；
+    不加 `android.hardware.biometrics.face` feature，设置走小米自己的录入流程）。真机（2026-12-09）：录入、锁屏解锁正常。
+    - 来源：红米平板 Pro（dizi）官方整包 `OS3.0.308.0.WNSCNXM` 的 `/product/app/Biometric/Biometric.apk`（1.45.2，未改动）。
+      `tools/tb/face.py` 只下载 payload 里装着这个文件的 32 个操作（约 45 MB，每段按官方清单的 sha256 核对），在稀疏镜像里还原后
+      用 `dump.erofs --cat` 取出（要 erofs-utils 1.8+）；不行再从本项目 Release `face-1.45.2` 下载同一个文件。最后都按 APK 的 sha256 核对，
+      缓存在 `work/face/`。签名证书还要和这个小米版本 `framework-res.apk` 的平台证书一致。
+    - 都取不到、或 `framework --no-face` 时，照旧清空人脸地区列表、关掉人脸开关，设置里不出现会闪退的入口（#118）。
+    - 查过、走不通的路：红米平板 2 Pro（flute）HyperOS 3/4、小米平板 6S Pro（sheng）已改用 TEE 的 `mifaced`；联想 vendor 自带的
+      高通 Face3D HAL（`android.hardware.biometrics.face@1.0-service.face`）要 `seccamdemo2` / `face3d` 两个 TA（联想固件里都没有）
+      和深度 + 红外相机，原厂也没启用。
+    - 小米人脸 App 不是 directBootAware：重启后要先输一次锁屏密码，人脸才可用。
   - 待真机：`device_features/yupei.xml` 里的 144Hz 等参数和这块屏是否相符。
 - **#8（启动链）✅**：`tb710fu.py bootchain [--no-verity]`，详见 [boot-chain.md](boot-chain.md#新流程的启动链bootchain)。
 - **#11（真机）**：逐项确认色彩风格、充电、手写笔、皮套、相机/视频、小米账号等功能；缺哪个 HAL 再按上面的办法从 yupei 加，并给它写最小 SELinux 策略。

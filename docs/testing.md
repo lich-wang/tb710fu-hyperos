@@ -69,6 +69,10 @@ python3 tools/tb710fu.py doctor --usb                 # 9008 实操：按提示�
 
   文件名最后的 10 位十六进制是 md5 的前 10 位，`--verify-downloads` 会核对。大文件用 `aria2c -c -x 16 -s 16 <地址>`（可断点续传）。
   下面命令里的版本号换成你下载的那个。
+- **小米软件人脸解锁**（自动）：`framework` 自己下载，不用手动准备。先从红米平板 Pro 官方包里只取装着它的那几段（约 45 MB，
+  要 erofs-utils 1.8 以上的 `dump.erofs`），不行再从本项目 Release [`face-1.45.2`](https://github.com/lich-wang/tb710fu-hyperos/releases/tag/face-1.45.2)
+  下载同一个文件（76 MB），都按 sha256 核对，存在 `work/face/`。下载不了时构建照常完成，只是不启用人脸（`framework` 会提示）；
+  也可以把下载好的 APK 交给 `framework --face-apk <文件>`，或用 `--no-face` 不要人脸。重启后要先输一次锁屏密码，人脸才可用。
 - **联想官方 9008 包**（视情况）：平板还是原厂系统时不需要（`pull` 从你自己的备份取；9008 加载器、原厂 495 要换的 CN 279 abl 仓库自带）；
   已刷过别的系统时要用它取联想组件。地址见 [boot-chain.md](boot-chain.md) 或 `doctor` 的输出。
 - **USB 驱动**：macOS 不需要装驱动；Linux 要有高通 9008（`05c6`）的 udev 规则，ModemManager 最好先停掉，`doctor` 会检查；Windows 用刷机工具包，第一次进 9008 时按提示用 Zadig 把驱动换成 WinUSB。

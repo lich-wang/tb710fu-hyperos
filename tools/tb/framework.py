@@ -22,7 +22,7 @@ import errno, glob, json, os, re, shutil, stat, subprocess, sys, tarfile, time, 
 from pathlib import Path
 from xml.dom import minidom
 
-from . import layout, miuicamera, miuiservices
+from . import face, layout, miuicamera, miuiservices
 from .vendor import DISPLAYFEATURE_VERSION, PEN_FEATURES
 from .backup import file_sha256
 from .sources import WORK, SourceError
@@ -264,6 +264,73 @@ def disable_face_unlock(path):
     return '已关闭：' + '、'.join(done) if done else '已经是关闭的'
 
 
+FACE_APP = 'com.miui.face'
+FACE_DIR = 'app/Biometric'
+FACE_META_FROM = 'app/MIUIXiaomiAccount'          # an ordinary product app: system_file label, root 0755 / 0644
+
+
+def apk_certs(apk):
+    """SHA-256 digests of the signer certificates of an APK (apksigner verify --print-certs)."""
+    t = miuicamera.find('apksigner')
+    if not t:
+        raise SourceError('没有 apksigner：在 Android SDK build-tools 里（见 docs/testing.md）')
+    r = subprocess.run([t, 'verify', '--print-certs', apk], capture_output=True, text=True, env=miuicamera.tool_env())
+    if r.returncode:
+        raise SourceError(f'apksigner 核对 {apk} 的签名失败：{(r.stderr or r.stdout).strip()[-400:]}')
+    return sorted(set(re.findall(r'certificate SHA-256 digest: ([0-9a-f]{64})', r.stdout)))
+
+
+def apk_badging(apk):
+    t = miuicamera.find('aapt2')
+    if not t:
+        raise SourceError('没有 aapt2：在 Android SDK build-tools 里（见 docs/testing.md）')
+    r = subprocess.run([t, 'dump', 'badging', apk], capture_output=True, text=True)
+    if r.returncode:
+        raise SourceError(f'aapt2 读不了 {apk}：{(r.stderr or r.stdout).strip()[-400:]}')
+    pkg = re.search(r"^package: name='([^']+)' versionCode='([^']*)' versionName='([^']*)'", r.stdout, re.M)
+    native = re.search(r"^native-code: (.*)$", r.stdout, re.M)
+    return {'package': pkg and pkg.group(1), 'version': pkg and f'{pkg.group(3)} ({pkg.group(2)})',
+            'abis': re.findall(r"'([^']+)'", native.group(1)) if native else []}
+
+
+def add_software_face(P, meta, sysroot, apk, df):
+    """Xiaomi's software (non-TEE) face unlock (com.miui.face) as a product app, and
+    support_tee_face_unlock=false so MiuiFaceManager takes the non-TEE path (#126). The APK runs as the system uid,
+    so it must be signed with the same platform certificate as this framework; everything is checked before the tree
+    is touched. Returns a short description."""
+    if not os.path.isfile(apk):
+        raise SourceError(f'人脸 APK 不存在：{apk}')
+    b = apk_badging(apk)
+    if b['package'] != FACE_APP:
+        raise SourceError(f'{apk} 不是小米人脸（包名 {b["package"]}，应为 {FACE_APP}）')
+    if 'arm64-v8a' not in b['abis']:
+        raise SourceError(f'{apk} 没有 arm64-v8a 的库（{b["abis"]}）')
+    fres = os.path.join(sysroot, 'framework', 'framework-res.apk')
+    platform, mine = apk_certs(fres), apk_certs(apk)
+    if not platform or mine != platform:
+        raise SourceError(f'{apk} 的签名证书和这个小米版本的平台证书不同（{mine} ≠ {platform}）：'
+                          '它以 system 身份运行，签名必须一致')
+    if os.path.exists(os.path.join(P.root, FACE_DIR)):
+        raise SourceError(f'product 里已经有 {FACE_DIR}：这个小米版本没核对过')
+    if FACE_META_FROM not in meta['product'] or FACE_META_FROM + '/MIUIXiaomiAccount.apk' not in meta['product']:
+        raise SourceError(f'product 里没有 {FACE_META_FROM}：借不到元数据，这个小米版本没核对过')
+    s = open(df, encoding='utf-8', errors='surrogateescape').read()
+    tee = re.findall(r'<bool name="support_tee_face_unlock">(true|false)</bool>', s)
+    if len(tee) != 1:
+        raise SourceError(f'device_features 里 support_tee_face_unlock 有 {len(tee)} 处，应为 1 处')
+    for name in FACE_ARRAYS:
+        if not re.search(r'<string-array name="%s">\s*<item>' % re.escape(name), s):
+            raise SourceError(f'device_features 的 {name} 是空的：设置里不会显示人脸入口')
+    d = os.path.join(P.root, FACE_DIR)
+    os.makedirs(d)
+    shutil.copyfile(apk, os.path.join(d, 'Biometric.apk'))
+    P.add(FACE_DIR, meta['product'][FACE_META_FROM], 0o040755)
+    P.add(FACE_DIR + '/Biometric.apk', meta['product'][FACE_META_FROM + '/MIUIXiaomiAccount.apk'], 0o100644)
+    open(df, 'w', encoding='utf-8', errors='surrogateescape').write(
+        s.replace('<bool name="support_tee_face_unlock">true</bool>', '<bool name="support_tee_face_unlock">false</bool>'))
+    return f'{FACE_APP} {b["version"]}，sha256 {file_sha256(apk)[:16]}…'
+
+
 def patch_device_features(path):
     """The yupei fpsList has 120/90/60 while the panel, the UI and the display HAL also do 144.
     Add 144 so the MIUI refresh-rate policy accepts the selection instead of falling back to 60 (#97)."""
@@ -339,7 +406,7 @@ def product_prop(lines, miext, keep_finddevice, debug):
     return out
 
 
-def build(xiaomi_dir=None, keep_finddevice=True, debug=False):
+def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, with_face=True):
     if not xiaomi_dir:
         # finished imports only: glob skips the hidden temporary folders of an import in progress
         c = sorted(glob.glob(os.path.join(WORK, 'xiaomi', '*', 'xiaomi.json')), key=os.path.getmtime)
@@ -463,7 +530,20 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False):
     df = os.path.join(P.root, 'etc', 'device_features', 'yupei.xml')
     if not os.path.isfile(df):
         raise SourceError('product 里没有 etc/device_features/yupei.xml：这个小米版本没核对过')
-    changes['product'].append('device_features/yupei.xml：人脸解锁（' + disable_face_unlock(df) + '，#118）')
+    face_src = None
+    if with_face:
+        print('  小米软件人脸解锁（com.miui.face，不走 TEE）…', flush=True)
+        try:
+            face_src = face.get(face_apk)
+        except SourceError as e:
+            if face_apk:
+                raise
+            print(f'  ⚠ {e}：这次不启用人脸解锁（设置里的入口保持隐藏）；网络好了重跑 framework 即可', flush=True)
+    if face_src:
+        changes['product'].append(f'{FACE_DIR}：小米软件人脸解锁（{add_software_face(P, meta, sysroot, face_src, df)}），'
+                                  'device_features/yupei.xml：support_tee_face_unlock=false（#126）')
+    else:
+        changes['product'].append('device_features/yupei.xml：人脸解锁（' + disable_face_unlock(df) + '，#118）')
     # 144 Hz only with the displayfeature HAL that vendor installs for this same verified Xiaomi version: without it
     # the entry is offered but does nothing (package checks vendor really has the HAL from this package, #97)
     if info['version'] == DISPLAYFEATURE_VERSION:
@@ -519,7 +599,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False):
 
     # images
     res = {'xiaomi': xiaomi_dir, 'version': info['version'], 'find_device': keep_finddevice, 'debug': debug,
-           'changes': changes, 'fps144': bool(fps144), 'miuicamera': where, 'miuiservices': ms, 'images': {}}
+           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'images': {}}
     for st in (S, P) + ((E,) if ms['patched'] else ()):
         print(f'  打包 {st.name}（EROFS lz4hc）…', flush=True)
         t0 = time.time()

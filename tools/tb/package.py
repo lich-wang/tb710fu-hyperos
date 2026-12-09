@@ -70,6 +70,10 @@ def build(find_dir=None, nofind_dir=None, allow_debug=False):
     if fwv['find']['find_device'] is not True or fwv['nofind']['find_device'] is not False:
         raise SourceError(f'--find 要带查找设备的启动链、--nofind 要不带的（现在 find={fwv["find"]["find_device"]}，'
                           f'nofind={fwv["nofind"]["find_device"]}）：两个目录是不是传反了')
+    face = {k: bool(fwv[k].get('face_unlock')) for k in fwv}
+    if face['find'] != face['nofind']:
+        raise SourceError(f'两份框架一份带人脸解锁、一份不带（find={face["find"]}，nofind={face["nofind"]}）：'
+                          '多半是其中一次没下载到人脸 APK，重跑那一次 framework')
     for n in COMMON + ('vendor', 'odm', 'vendor_dlkm', 'system_dlkm', 'system', 'system_ext'):
         a, b = bc['find']['images'][n]['sha256'], bc['nofind']['images'][n]['sha256']
         if a != b:
