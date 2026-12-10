@@ -224,15 +224,10 @@ def _mkdir(img, path, label):
                 f'ea_set -f {ea} {path} security.selinux', write=True)
 
 
-def apply(img, xdir):
-    """Port the PC engine into the Lenovo vendor image img (ext4, writable, enough free space). Returns the record
-    for vendor.json; {'skipped': reason} when anything does not match (nothing written then)."""
+def _check(img, xdir, source):
+    """apply's read-only part: the prepared port, or {'skipped': reason}."""
     import json
-    from .vendor import (SEPOLICY, PLAT_PUB, SEPOLICY_VERS, FILE_CONTEXTS as FC, PROPERTY_CONTEXTS as PC,
-                         add_file, debugfs, read_regular, replace_file)
-    if not xdir:
-        return {'skipped': '没有 import 过的小米底包'}
-    source = os.path.realpath(xdir)
+    from .vendor import SEPOLICY, PLAT_PUB, SEPOLICY_VERS, FILE_CONTEXTS as FC, PROPERTY_CONTEXTS as PC, debugfs, read_regular
     vf = {}
     for p in ('/build.prop', SEPOLICY, PLAT_PUB, SEPOLICY_VERS, FC, PC):
         vf[p] = read_regular(img, p)
@@ -251,6 +246,24 @@ def apply(img, xdir):
     r, why = prepare(xdir, xinfo, vf)
     if why:
         return {'skipped': why, 'source': source}
+    return r
+
+
+def apply(img, xdir):
+    """Port the PC engine into the Lenovo vendor image img (ext4, writable, enough free space). Returns the record
+    for vendor.json; {'skipped': reason} when anything does not match (nothing written then)."""
+    from .vendor import SEPOLICY, FILE_CONTEXTS as FC, PROPERTY_CONTEXTS as PC, add_file, read_regular, replace_file
+    if not xdir:
+        return {'skipped': '没有 import 过的小米底包'}
+    source = os.path.realpath(xdir)
+    # read-only checks: anything unexpected here (missing dump.erofs, unreadable package, odd vendor) skips the
+    # engine and leaves vendor untouched; errors while writing below still abort the build
+    try:
+        r = _check(img, xdir, source)
+    except (SourceError, OSError, ValueError) as e:
+        return {'skipped': f'预检出错：{e}', 'source': source}
+    if 'skipped' in r:
+        return r
 
     for d in NEW_DIRS:
         _mkdir(img, d, 'u:object_r:vendor_configs_file:s0')
