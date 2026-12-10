@@ -99,6 +99,13 @@ def build(find_dir=None, nofind_dir=None, allow_debug=False):
         if os.path.realpath(df.get('source') or '') != os.path.realpath(fwv['find']['xiaomi']):
             raise SourceError(f'vendor 的 displayfeature 来自 {df.get("source")}，framework 用的是 {fwv["find"]["xiaomi"]}：'
                               '要同一个小米底包，重新跑 vendor 或 framework --xiaomi')
+    # PC engine (#137): the rootfs / usr image in vendor must come from the same Xiaomi package as the PC launchers in product
+    vj = os.path.join(bc['find']['inputs']['vendor'], 'vendor.json')
+    vc = (json.load(open(vj)).get('changes', {}).get('vendor') or [{}])[0] if os.path.exists(vj) else {}
+    pc = vc.get('pc_engine') or {}
+    if pc.get('files') and os.path.realpath(pc.get('source') or '') != os.path.realpath(fwv['find']['xiaomi']):
+        raise SourceError(f'vendor 的小米 PC 引擎来自 {pc.get("source")}，framework 用的是 {fwv["find"]["xiaomi"]}：'
+                          '要同一个小米底包，重新跑 vendor 或 framework --xiaomi')
     prof = bootchain.load_profile(os.path.join(WORK, 'device', 'latest.json'))
     dev = bc['find']['device']
     if prof['device'].get('chip_serial') != dev.get('chip_serial'):

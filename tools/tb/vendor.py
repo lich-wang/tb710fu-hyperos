@@ -5,6 +5,7 @@
                Matching Lenovo configurations also get the pen action (#87), the yupei refresh switch (#97)
                an empty IMTService for Find Device (#89, tools/mtdstub/) and an ITouchFeature that passes
                Xiaomi's double tap to wake switch to the Lenovo touch driver (#119, tools/touchstub/);
+               the Xiaomi PC engine behind WPS Office PC (chroot Linux user space + its policy, #137, tb/mslg.py);
                the backlight-to-nits map from the Lenovo product as a static overlay, which the Xiaomi automatic
                brightness ramp needs (#134, tb/brightness.py; Java, apktool, zipalign, apksigner).
   odm, vendor_dlkm, system_dlkm   Lenovo stock, unchanged
@@ -19,7 +20,7 @@ Every other file keeps its content and metadata.
 """
 import glob, hashlib, json, os, re, shutil, struct, subprocess, tempfile, time
 
-from . import avb, brightness, layout, lenovo
+from . import avb, brightness, layout, lenovo, mslg
 from .backup import file_sha256
 from .sources import WORK, SourceError
 
@@ -858,7 +859,7 @@ def edit_vendor(src, dest, product=None):
     strip_footer(src, dest)
     e2fsck, resize = e2tool('e2fsck'), e2tool('resize2fs')
     with open(dest, 'r+b') as f:                    # room to unshare the deduplicated blocks
-        f.truncate(os.path.getsize(dest) + (1 << 30))
+        f.truncate(os.path.getsize(dest) + (2 << 30))   # the PC engine (#137) adds about 0.5 GiB
     run(resize, dest)
     run(e2fsck, '-fy', '-E', 'unshare_blocks', dest, ok=(0, 1))
     if 'shared_blocks' in run(e2tool('dumpe2fs'), '-h', dest):
@@ -876,6 +877,7 @@ def edit_vendor(src, dest, product=None):
     touch_status = apply_stub(dest, TOUCH)
     brightness_status = brightness.apply(dest, product) if product else '跳过：没给联想 product'
     df = overlay_xiaomi_displayfeature(dest, displayfeature_xiaomi())
+    pc = mslg.apply(dest, displayfeature_xiaomi())
     if not fsck_clean(dest):
         raise SourceError('vendor: 改完后 e2fsck 检查不干净')
     run(resize, '-M', dest)
@@ -885,7 +887,8 @@ def edit_vendor(src, dest, product=None):
     return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'refresh_switch': refresh_status,
             'mtd_stub': mtd_status, 'touch_stub': touch_status, 'brightness_map': brightness_status,
             'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
-            'after_sha256': hashlib.sha256(new.encode()).hexdigest(), 'displayfeature': df}
+            'after_sha256': hashlib.sha256(new.encode()).hexdigest(), 'displayfeature': df,
+            'pc_engine': pc}
 
 
 def latest_lenovo():
@@ -990,5 +993,12 @@ def report(out, res):
                 print(f'  ⚠ vendor build.prop 已有不同的值，保留原值：{k}')
         else:
             print('vendor displayfeature：跳过（没有小米底包）')
+        pc = c.get('pc_engine')
+        if pc and pc.get('skipped'):
+            print(f'  ⚠ vendor 小米 PC 引擎（WPS Office PC 等，#137）：跳过（{pc["skipped"]}）')
+        elif pc:
+            print(f'vendor 小米 PC 引擎（WPS Office PC 等，#137）：{len(pc["files"])} 个文件'
+                  f'（{sum(f["bytes"] for f in pc["files"]) / 2**20:.0f} MiB），SELinux {pc["cil_lines"]} 条'
+                  + (f'（{len(pc["cil_dropped"])} 条用到本机策略没有的类型，没带）' if pc['cil_dropped'] else ''))
     print(f'\n✅ {out}')
     return True

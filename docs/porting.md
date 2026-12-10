@@ -72,7 +72,7 @@ Ubuntu 的 secilc 3.9 不认识 Android 17 新加的 `(policycap functionfs_secl
 | `vendor.xiaomi.hardware.micharge` V2 | 有（被 `init.lwky.rc` 的 `micharge-hal_lwky` 启动） | V2 | 电池、充电信息和小米"智能充电" | 先不加，待真机 |
 | `xiaomi.system.hypsys`（`bin/hypsys_vendor`）+ `blackbox` | 有 | 有 | 系统诊断、日志 | 不要（推测非必需） |
 | odm：`mlipay`、`mfidoca`、`vsimapp`、`aidl.tidaservice`、`aidl.mtdservice` | 有 | 有 | 小米支付、FIDO、虚拟 SIM、设备身份；都依赖小米 TEE 里的 TA，联想固件上没有 | **不要**：放进来也用不了。查找设备只需要有一个 `IMTService`：vendor 步骤加一个空服务（#89，见下面 #6） |
-| odm：`mslgservice` + `assets/rootfs-25.09.04.tgz` + `start-rootfs.sh` 等 | 有 | `mslgusrimg`/`md5.txt` 有 | 推测是小米的 Linux 子系统（容器） | 不要 |
+| odm：`mslgservice` + `assets/rootfs-25.09.04.tgz` + `start-rootfs.sh` 等 | 有 | 有（rootfs-26.04.02） | 小米 PC 引擎：chroot 跑的 Linux 用户空间，WPS Office PC、CAJ、CAD 的 Linux 版靠它（应用在 `mslg_app` 域，经远程桌面画到安卓窗口） | **#137 已加**：`tools/tb/mslg.py` 从 yupei odm 取 `mslgservice`、7 个脚本、rc、`mslgusrimg`、rootfs tgz（按 sha256 核对），装到 vendor（`/vendor/bin`、`/vendor/etc/mslg`，路径 `/odm/`→`/vendor/`）；`mslgservice` 的 libc++ 依赖改成 displayfeature 带的 `libcxx.so`（缺 `basic_filebuf`）；yupei vendor 策略里提到 mslg 的语句（`_202404`→本机版本，删 neverallow 和只给 neverallow 用的 `base_typeattr_*`）+ 同一段里 7 条不带 mslg 字样的（内核读 usr 镜像、init 往 rootfs 挂共享存储等）；文件上下文含 `/dev/shm`→`shmfs`、属性上下文 6 项、`ro.vendor.mslg.rootfs.version`。和 yupei 整套编译后的策略逐条比对过：`mslgd`/`mslg_app` 只差小米独有类型。不需要小米内核驱动（chroot、losetup、tar 用联想 toybox）。参考平板真机打开 WPS Office PC（首次打开要等它把 1.2 GB 的程序镜像拷进 `/data/vendor/rootfs`，期间是透明界面、点不动） |
 | `lib_bt_lhdc.so`、`lib_misound_asc.so`、`libEseUtils.so`、`libesesbprovision.so` | 有 | — | 蓝牙 LHDC、小米音效、eSE | 不要（推测非必需） |
 
 ### 从 yupei 取 HAL 的可行性（`hal_deps.py`）
