@@ -5,15 +5,18 @@
 # interfaces
 .implements Ljava/lang/Runnable;
 
+# Pen-safe refresh rate cap (#160, tools/tb/penrate.py). onStylus runs on the input reader thread and only re-posts
+# two callbacks; run() works on BackgroundThread, the only thread touching sLocked.
+
 
 # static fields
-.field private static sActive:Z
-
 .field private static sApply:Lcom/android/server/display/mode/TbPenRefreshRate;
 
 .field private static sContext:Landroid/content/Context;
 
 .field private static sHandler:Landroid/os/Handler;
+
+.field private static sLocked:F
 
 .field private static sRelease:Lcom/android/server/display/mode/TbPenRefreshRate;
 
@@ -74,20 +77,14 @@
 
     invoke-virtual {v1, v2}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
 
-    sget-boolean v3, Lcom/android/server/display/mode/TbPenRefreshRate;->sActive:Z
-
-    if-nez v3, :cond_active
-
-    const/4 v3, 0x1
-
-    sput-boolean v3, Lcom/android/server/display/mode/TbPenRefreshRate;->sActive:Z
-
+    # every gesture re-reads the setting (it may have changed); run() only calls Xiaomi when the cap changes
     sget-object v3, Lcom/android/server/display/mode/TbPenRefreshRate;->sApply:Lcom/android/server/display/mode/TbPenRefreshRate;
+
+    invoke-virtual {v1, v3}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
 
     invoke-virtual {v1, v3}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z
 
-    :cond_active
-    const-wide/16 v2, 0x1388    # 5000 ms after the last pen event
+    const-wide/16 v2, 0x1388    # 5000 ms after the last pen gesture
 
     sget-object p0, Lcom/android/server/display/mode/TbPenRefreshRate;->sRelease:Lcom/android/server/display/mode/TbPenRefreshRate;
 
@@ -168,21 +165,22 @@
 
     move-result v3
 
-    if-nez v3, :cond_still
-
-    const/4 v3, 0x0
-
-    sput-boolean v3, Lcom/android/server/display/mode/TbPenRefreshRate;->sActive:Z
-
-    :cond_still
     monitor-exit v2
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
-    # a newer pen event re-armed the release: keep the lock
+    # a newer pen gesture re-armed the release: keep the cap
     if-nez v3, :cond_done
 
     :cond_lock
+    sget v2, Lcom/android/server/display/mode/TbPenRefreshRate;->sLocked:F
+
+    cmpl-float v2, v2, v1
+
+    if-eqz v2, :cond_done
+
+    sput v1, Lcom/android/server/display/mode/TbPenRefreshRate;->sLocked:F
+
     const-string v2, "TbPenRefreshRate"
 
     new-instance v3, Ljava/lang/StringBuilder;

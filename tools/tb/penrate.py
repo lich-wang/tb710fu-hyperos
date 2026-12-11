@@ -10,8 +10,9 @@ ro.surface_flinger.set_pen_timer_ms). Both are Xiaomi's here, which do not know 
 Same idea in the Xiaomi system_server: InputManagerService.notifyStylusGestureStarted (called by the input reader
 when a stylus gesture starts) also calls TbPenRefreshRate.onStylus, which caps the refresh rate through the Xiaomi
 DisplayModeDirectorStub.setLockedMaxRefreshRate (its MIUI vote, the same path Xiaomi uses to cap video): 120 Hz,
-or 60 Hz when the user picked a rate between them (90). 5 s after the last pen gesture the cap is removed. The
-work runs on BackgroundThread; the input thread only re-arms a Handler callback.
+or 60 Hz when the user picked a rate between them (90), re-read on every pen gesture (only a changed cap goes to
+Xiaomi). 5 s after the last pen gesture the cap is removed. The work runs on BackgroundThread; the input thread only
+re-posts two Handler callbacks.
 
 Like the other dex patches only the dex with InputManagerService goes through apktool (the new class is added to
 the same dex); the jar is the original one entry by entry with only that dex replaced, then zipalign. When an
@@ -82,16 +83,14 @@ def build(jar, out_jar, work):
             dex_jar = os.path.join(work, 'dex-only.jar')
             with zipfile.ZipFile(dex_jar, 'w', zipfile.ZIP_STORED) as d:
                 d.writestr('classes.dex', z.read(dex))     # one dex: apktool decodes it into smali/
-            stub_in = [n for n in dexes if b'Lcom/android/server/display/mode/DisplayModeDirectorStub;' in z.read(n)
-                       and b'setLockedMaxRefreshRate' in z.read(n)]
         dec = os.path.join(work, 'decoded')
         miuicamera.run([t['apktool'], 'd', '-r', '-f', '-o', dec, dex_jar], 'apktool 解包 services 的 dex')
         root = os.path.join(dec, 'smali')
         try:
-            if not stub_in:
-                raise Skip('没有带 setLockedMaxRefreshRate 的 DisplayModeDirectorStub')
-            if os.path.isfile(os.path.join(root, STUB)):
-                check_stub(open(os.path.join(root, STUB), encoding='utf-8').read())
+            # the helper calls it with invoke-interface: check its exact signature, so it has to be in this dex
+            if not os.path.isfile(os.path.join(root, STUB)):
+                raise Skip(f'{dex} 里没有 {STUB}')
+            check_stub(open(os.path.join(root, STUB), encoding='utf-8').read())
             if os.path.exists(os.path.join(root, NEW)):
                 raise Skip(f'{NEW} 已经存在')
             ims = os.path.join(root, IMS)

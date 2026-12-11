@@ -170,9 +170,9 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       InputFlinger（`invokeSfBoost` 119/120）通知联想 SurfaceFlinger（`notifyPenEvent`，`SpecialPen`）在用笔时换到笔能用的刷新率，
       `ro.surface_flinger.set_pen_timer_ms` 后恢复；刷机后这两者都是小米的。补丁：`InputManagerService.notifyStylusGestureStarted`
       （InputReader 在笔手势开始时调用）再调新加的 `com.android.server.display.mode.TbPenRefreshRate.onStylus`，
-      在 BackgroundThread 上经小米 `DisplayModeDirectorStub.setLockedMaxRefreshRate` 把上限设为 120 Hz（用户选的是 90 Hz 时 60 Hz），
+      在 BackgroundThread 上经小米 `DisplayModeDirectorStub.setLockedMaxRefreshRate` 把上限设为 120 Hz（用户选的是 90 Hz 时 60 Hz；每次笔手势重新读设置，上限变了才通知小米），
       最后一次笔手势 5 秒后去掉上限。这是小米限制视频刷新率用的同一条投票（MIUI vote，优先级 24，取与用户设置的较小值）。
-      同 miui-services 的做法：只让含 `InputManagerService` 的 dex 过 apktool、新类放进同一个 dex，jar 逐条重打包，
+      同 miui-services 的做法：只让含 `InputManagerService` 的 dex 过 apktool、新类放进同一个 dex（`DisplayModeDirectorStub` 也必须在这个 dex 里，按签名核对 `setLockedMaxRefreshRate(F)V`），jar 逐条重打包，
       去掉旧的 `framework/oat/*/services.{odex,vdex,art}`、`services.jar.prof` 和它们的 `.fsv_meta`；锚点不在就跳过（`framework.json` 的 `penrate`）。
       **待真机**：90 / 144 Hz 下笔靠近、落笔时 InputReader 能否收到第一个笔事件（联想原厂这样做说明大概率有，没核对过）。
   - **system_ext**：`framework/miui-services.jar` 打护眼（#122）和色温（#139）补丁（`tools/tb/miuiservices.py`）后重新打包；两个补丁都跳过时原样复制镜像。
