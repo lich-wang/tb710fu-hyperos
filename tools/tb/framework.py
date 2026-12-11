@@ -4,7 +4,8 @@ Every change and its reason is listed in docs/porting.md ("框架侧"). In short
   system      media.settings.xml commented out (the Lenovo vendor has no media_profiles_vendor.xml: zygote aborts);
               product/pangu/system and mi_ext's system permission file moved in (Xiaomi's vendor overlays them at
               boot, the Lenovo vendor does not); Lenovo Tab Pen Plus and magnetic cover (hall_irq) key layouts
-              (double tap to wake goes through the vendor touchstub, #119)
+              (double tap to wake goes through the vendor touchstub, #119); services.jar patched: the refresh rate is
+              capped to a rate the Lenovo panel can sense the pen at while the pen is in use (tb/penrate.py, #160)
   system_ext  miui-services.jar patched: Xiaomi eye-care settings also drive the AOSP night display;
               lib64/libmiinputflinger.so: vertical test of the edge back gesture gets a 20 px minimum (#141)
   product     mi_ext/product merged in (same reason as pangu); build.prop: 4 KiB pages, no lcd_density,
@@ -23,7 +24,7 @@ import errno, glob, json, os, re, shutil, stat, subprocess, sys, tarfile, time, 
 from pathlib import Path
 from xml.dom import minidom
 
-from . import face, layout, miuicamera, miuiinput, miuiservices
+from . import face, layout, miuicamera, miuiinput, miuiservices, penrate
 from .vendor import DISPLAYFEATURE_VERSION, PEN_FEATURES
 from .backup import file_sha256
 from .sources import WORK, SourceError
@@ -481,6 +482,28 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     e_changed = ms['patched'] or 'sha256' in mi
 
     # system
+    # The Lenovo panel cannot sense the pen at 90 / 144 Hz: cap the rate while the pen is in use, as the Lenovo
+    # stock system does (#160)
+    print('  system：用笔时把刷新率降到 120 / 60 Hz（apktool 解包 services.jar 的 dex → 补丁 → 重新打包）…', flush=True)
+    sjar = os.path.join(sysroot, 'framework', 'services.jar')
+    if not os.path.isfile(sjar):
+        raise SourceError('system 里没有 framework/services.jar：这个小米版本没核对过')
+    pr = penrate.build(sjar, sjar + '.tb710fu', os.path.join(out, 'penrate'))
+    if pr['patched']:
+        os.replace(sjar + '.tb710fu', sjar)       # same path: keeps the official uid/gid/mode/SELinux label
+        sfw = os.path.dirname(sjar)
+        stale = [sjar + '.fsv_meta', sjar + '.prof', sjar + '.prof.fsv_meta']
+        for arch in glob.glob(os.path.join(sfw, 'oat', '*')):
+            stale += [os.path.join(arch, f'services.{x}{m}') for x in ('odex', 'vdex', 'art') for m in ('', '.fsv_meta')]
+        pr['removed'] = sorted(os.path.relpath(f, S.root) for f in stale if os.path.isfile(f))
+        for f in stale:
+            if os.path.isfile(f):
+                os.remove(f)
+        changes['system'].append(f'framework/services.jar：用笔时刷新率上限 120 Hz（选 90 Hz 时 60 Hz），停笔 5 秒恢复（#160，'
+                                 f'{pr["dex"]}），去掉旧的 ' + '、'.join(pr['removed']))
+    else:
+        print(f'  ⚠ 用笔降刷新率补丁跳过（{pr["reason"]}）：90 / 144 Hz 下笔仍不能用', flush=True)
+        changes['system'].append(f'用笔降刷新率补丁跳过：{pr["reason"]}')
     edit_lines(os.path.join(sysroot, 'build.prop'), lambda ls: system_prop(ls, debug))
     changes['system'].append('build.prop: media.settings.xml 注释掉' + ('；调试版 adb' if debug else ''))
     for name in KEYLAYOUTS:
@@ -621,7 +644,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
 
     # images
     res = {'xiaomi': xiaomi_dir, 'version': info['version'], 'find_device': keep_finddevice, 'debug': debug,
-           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'images': {}}
+           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'penrate': pr, 'images': {}}
     for st in (S, P) + ((E,) if e_changed else ()):
         print(f'  打包 {st.name}（EROFS lz4hc）…', flush=True)
         t0 = time.time()
