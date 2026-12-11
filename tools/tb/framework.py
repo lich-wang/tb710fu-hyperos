@@ -275,7 +275,8 @@ def apk_certs(apk):
     t = miuicamera.find('apksigner')
     if not t:
         raise SourceError('没有 apksigner：在 Android SDK build-tools 里（见 docs/testing.md）')
-    r = subprocess.run([t, 'verify', '--print-certs', apk], capture_output=True, text=True, env=miuicamera.tool_env())
+    r = subprocess.run([t, 'verify', '--print-certs', apk], capture_output=True, text=True,
+                       encoding='utf-8', errors='replace', env=miuicamera.tool_env())
     if r.returncode:
         raise SourceError(f'apksigner 核对 {apk} 的签名失败：{(r.stderr or r.stdout).strip()[-400:]}')
     return sorted(set(re.findall(r'certificate SHA-256 digest: ([0-9a-f]{64})', r.stdout)))
@@ -285,7 +286,8 @@ def apk_badging(apk):
     t = miuicamera.find('aapt2')
     if not t:
         raise SourceError('没有 aapt2：在 Android SDK build-tools 里（见 docs/testing.md）')
-    r = subprocess.run([t, 'dump', 'badging', apk], capture_output=True, text=True)
+    r = subprocess.run([t, 'dump', 'badging', apk], capture_output=True, text=True,
+                       encoding='utf-8', errors='replace')
     if r.returncode:
         raise SourceError(f'aapt2 读不了 {apk}：{(r.stderr or r.stdout).strip()[-400:]}')
     pkg = re.search(r"^package: name='([^']+)' versionCode='([^']*)' versionName='([^']*)'", r.stdout, re.M)

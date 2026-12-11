@@ -1,5 +1,5 @@
 # sourced by the Windows-tool wrappers: convert every argument that is an existing POSIX path (or a path whose
-# parent exists, for output files) into a Windows path, so native Windows programs (java, zipalign) can open it.
+# parent exists, for output files) into a Windows path, so native Windows programs (java, zipalign, aapt2) can open it.
 winargs=()
 for a in "$@"; do
     case "$a" in
