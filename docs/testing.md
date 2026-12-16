@@ -31,7 +31,7 @@
 | Python | 3.8 以上，只用标准库 |
 | 工具 | `e2fsprogs`、`erofs-utils`（`mkfs.erofs` 需支持 `--tar`）、`lz4`、`7zz` 或 `7z`（读 .7z 包）、[bkerler/edl](https://github.com/bkerler/edl)、[GitHub CLI](https://cli.github.com/)（`gh`，已 `gh auth login`，用来提交报告） |
 | AOSP 工具 | 仓库自带，不用另外下载：`tools/avb/`（`avbtool.py` 和两把测试密钥）、`tools/mkbootimg/`（`mkbootimg.py`、`unpack_bootimg.py`）、`tools/apksign/`（重签小米相机的 AOSP 测试密钥），见 [tools/THIRD_PARTY.md](../tools/THIRD_PARTY.md) |
-| 小米相机前摄修复 | Java（JDK）、[apktool](https://apktool.org/)、`zipalign`、`apksigner`（Android SDK build-tools）：`framework` 给小米相机打补丁、`vendor` 生成自动亮度用的亮度映射 overlay 要用（见 [porting.md](porting.md) 的 #48、#134） |
+| 小米相机前摄修复 | Java（JDK）、[apktool](https://apktool.org/) 2.10.0 以上、`zipalign`、`apksigner`（Android SDK build-tools）：`framework` 给小米相机打补丁、`vendor` 生成自动亮度用的亮度映射 overlay 要用（见 [porting.md](porting.md) 的 #48、#134） |
 | 9008 加载器 | 仓库自带（`firmware/lenovo-zuxos-495/xbl_s_devprg_ns.melf`，联想官方原厂 495 线刷包里的那份），不用另外准备；`work/firehose/` 里放了别的、或 `--loader` 指定时用那个 |
 
 ```bash
@@ -43,6 +43,8 @@ export JAVA_HOME="$(brew --prefix openjdk)/libexec/openjdk.jdk/Contents/Home" PA
 brew install --cask android-commandlinetools && sdkmanager "build-tools;36.0.0"
 # Debian / Ubuntu
 sudo apt install e2fsprogs erofs-utils lz4 7zip python3 python3-venv gh default-jre-headless apktool zipalign apksigner
+# 发行版自带的 apktool 可能太旧（Ubuntu 26.04 是 2.7.0，解不了 Android 16 / 17 的资源表，#155）：
+# 先 apktool --version 看一下，低于 2.10.0 就按 https://apktool.org/ 装官方版本，放在 PATH 里排在 /usr/bin 前面
 # edl（两边一样；固定在真机验证过的提交，较新的版本连接 9008 加载器会出错，见 #80）
 python3 -m venv tools/venv && tools/venv/bin/pip install git+https://github.com/bkerler/edl@1cda1a616748d608667b2d13b73a28d3197ceb45
 ```

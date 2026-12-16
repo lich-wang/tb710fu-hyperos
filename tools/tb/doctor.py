@@ -146,7 +146,16 @@ def check_camera_tools(r):
     }
     for n in ('java', 'apktool', 'zipalign', 'apksigner'):
         p = miuicamera.find(n)
-        if p:
+        if p and n == 'apktool':
+            ver = miuicamera.apktool_version(p)
+            if ver and ver < miuicamera.APKTOOL_MIN:
+                r.fail(miuicamera.apktool_too_old(p, ver), miuicamera.APKTOOL_HINT)
+            elif ver:
+                r.ok(f'apktool {".".join(map(str, ver))}（{p}，小米相机前摄修复、亮度映射 overlay）')
+            else:
+                r.note(f'apktool（{p}）：看不出版本，要 {".".join(map(str, miuicamera.APKTOOL_MIN))} 以上'
+                       '（太旧的解不了 Android 16 / 17 的资源表）')
+        elif p:
             r.ok(f'{n}（{p}，小米相机前摄修复、亮度映射 overlay）')
         else:
             r.fail(f'没有 {n}（framework 给小米相机打前摄补丁、vendor 生成亮度映射 overlay 要用）', hints[n])

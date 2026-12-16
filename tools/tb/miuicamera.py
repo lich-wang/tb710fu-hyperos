@@ -275,7 +275,37 @@ def tools():
     if missing:
         raise SourceError('小米相机前摄修复和亮度映射 overlay 要 ' + '、'.join(missing) +
                           '：JDK + apktool；zipalign / apksigner 在 Android SDK build-tools 里（见 docs/testing.md）')
+    ver = apktool_version(found['apktool'])
+    if ver and ver < APKTOOL_MIN:
+        raise SourceError(apktool_too_old(found['apktool'], ver) + ' → ' + APKTOOL_HINT)
     return found
+
+
+# Older apktool cannot decode the resource tables of Android 16 / 17 APKs (Ubuntu 26.04's 2.7.0 stops in
+# ARSCDecoder on Lenovo's LgsiFrameworksOverlay.apk, #155); 2.10.0 and 3.0.3 are known to work.
+APKTOOL_MIN = (2, 10, 0)
+
+
+def apktool_version(path):
+    """apktool's version as a tuple, or None when it cannot be read (then nothing is enforced)."""
+    try:
+        p = subprocess.run([path, '--version'], capture_output=True, text=True, encoding='utf-8', errors='replace',
+                           timeout=60, env=tool_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in p.stdout.splitlines():
+        m = re.fullmatch(r'v?(\d+)\.(\d+)\.(\d+)(?:[-.+ ].*)?', line.strip())
+        if m:
+            return tuple(int(x) for x in m.groups())
+    return None
+
+
+def apktool_too_old(path, ver):
+    return (f'apktool {".".join(map(str, ver))}（{path}）太旧：解不了 Android 16 / 17 的资源表，'
+            f'要 {".".join(map(str, APKTOOL_MIN))} 以上（Debian / Ubuntu 自带的往往更旧）')
+
+
+APKTOOL_HINT = '从 https://apktool.org/ 下载官方 apktool 包装脚本和 jar，放到 PATH 里排在系统 apktool 前面'
 
 
 def _sdk_tool(name):
