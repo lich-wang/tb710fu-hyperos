@@ -23,7 +23,7 @@
 | ZUXOS 2.5.02.089（Android 17） | #128 的报告者（#130 之后） | Windows 刷机工具包 |
 
 参考平板另外跑通了：`flash --stage upgrade` 不清数据升级；装了 ArmadaOS Freedom 后用 `flash --stage system` 升级，Freedom 不受影响；`restore-stock` 刷回联想原厂。
-还没有完整真机记录的：`restore`（写回自己的备份）。已知问题和功能清单见 #11。
+`restore`（写回自己的备份）也有了真机记录（#10，原厂 2.5.02.089）：写回后要清一次数据才能开机。已知问题和功能清单见 #11。
 别的原厂版本、别的电脑还欢迎继续测，步骤见 **[docs/testing.md](docs/testing.md)**，
 结果用 [刷机报告](https://github.com/lich-wang/tb710fu-hyperos/issues/new?template=flash-report.yml) 提交（成功、失败、只跑到 `check` 都有用）。
 
@@ -89,7 +89,6 @@
 | 快充图标 | 已知限制：缺小米 micharge HAL | #138 |
 | 超级小爱专家模式、小米支付 | 已知限制：依赖小米 TEE / 安全芯片 | — |
 | 小米“手写笔”设置页 | 已知限制：只认小米笔（联想笔按键已映射） | — |
-| `restore` 真机 | 未完成：写回自己的备份还没有完整真机记录 | #10 |
 
 功能逐项的真机记录在 #11。
 

@@ -1,7 +1,7 @@
 # 新流程真机测试指南
 
 > **状态：多台平板真机跑通。** 原厂 ZUXOS 1.5.04.495 / 470 / 519 / 2.5.02.089 都有测试者两阶段刷入成功（macOS、Linux、Windows 刷机工具包），
-> 列表见 [README](../README.md) 的「状态」；参考平板另外跑通了不清数据升级、装 Freedom 后升级、`restore-stock`。还没有完整真机记录的：`restore`（写回自己的备份）。
+> 列表见 [README](../README.md) 的「状态」；参考平板另外跑通了不清数据升级、装 Freedom 后升级、`restore-stock`。`restore`（写回自己的备份）有一台真机记录（#10）：写回后要清一次数据。
 > 你的平板原厂版本、之前刷过什么都可能不一样，测试就是要回答"在别的机器上能不能开机、哪些功能正常"。
 
 新流程只用官方来源：联想原厂组件（从你的平板读，或联想官方 9008 包）+ 小米平板 8（yupei）官方 OTA，
@@ -125,6 +125,8 @@ python3 tools/tb710fu.py flash --stage upgrade             # 确认词 upgrade�
 python3 tools/tb710fu.py restore --dry-run
 python3 tools/tb710fu.py restore        # 用你这台平板自己的备份写回启动链和 super（不碰 userdata）
 ```
+
+写回后第一次开机会卡在开机动画（原系统用不了澎湃 OS 迁移过的 `/data`，system_server 在 PackageManagerService 处反复崩溃），要进原厂 recovery（`adb reboot recovery`，或关机后按键）选 Wipe data/factory reset 清一次数据，之后进原系统的开机向导（#10 真机记录）。
 
 想从联想原厂系统重新开始，或者 `restore` 因为分区表变了用不了：`restore-stock` 用联想官方原厂 ZUXOS 1.5.04.495 线刷包恢复
 （会清空数据，不写唯一数据分区；也要先有这台平板的完整备份；包有解压密码，本仓库不提供）。
