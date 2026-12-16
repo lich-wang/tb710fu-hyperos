@@ -905,4 +905,5 @@ def restore(src, backup_dir=None, assume_yes=False, dry_run=False):
             w.write_file(part, f, st['items'][f'{part}.bin'])
     same_table_after(src, table, flags)
     print('\n✅ 已写回备份，全部读回一致，分区表和属性没变')
+    print('   原系统用不了澎湃 OS 迁移过的数据：第一次开机卡在开机动画时，进原厂 recovery 选 Wipe data/factory reset 清一次数据（#10）')
     return True
