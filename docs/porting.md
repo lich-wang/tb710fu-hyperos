@@ -181,7 +181,8 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       原厂另有 `ZuiSpecialPenWidenRange`（60 Hz 上限放宽到 90，给别的机型用），这里不需要。
       90 Hz 下参考平板实测笔悬停、书写时笔设备和触摸屏设备都没有任何笔相关事件（连 KEY 249 也没有），没有可触发的信号；
       联想原厂设置也不提供 90（`/system/etc/performanceconfig.xml` 的 `AvailableRefreshRateListForSettings` 只有 60 / 120 / 144，90 注释掉），
-      所以 framework 从 `fpsList` 去掉 90。
+      所以 framework 从 `fpsList` 去掉 90。参考平板升级前选的是 90：刷入后开机仍是 90 Hz（小米 `DisplayModeDirectorImpl` 读 secure 的
+      `user_refresh_rate` / `miui_refresh_rate`），打开一次设置 → 显示与亮度 → 屏幕刷新率后，三项（另有 system 的 `peak_refresh_rate`）都变成 144、屏幕 144 Hz。
       同 miui-services 的做法：只让含 `InputManagerService` 的 dex 过 apktool、新类放进同一个 dex（`DisplayModeDirectorStub` 也必须在这个 dex 里，按签名核对 `setLockedMaxRefreshRate(F)V`），jar 逐条重打包，
       去掉旧的 `framework/oat/*/services.{odex,vdex,art}`、`services.jar.prof` 和它们的 `.fsv_meta`；锚点不在就跳过（`framework.json` 的 `penrate`）。
   - **system_ext**：`framework/miui-services.jar` 打护眼（#122）和色温（#139）补丁（`tools/tb/miuiservices.py`）后重新打包；两个补丁都跳过时原样复制镜像。
