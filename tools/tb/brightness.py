@@ -43,10 +43,10 @@ class QualifiedArraysError(SourceError):
     """Raised when an overlay defines the brightness arrays inside a qualified res/ folder (e.g. values-night)."""
 
 
-def _manifest(priority=DEFAULT_PRIORITY):
+def _manifest(priority=DEFAULT_PRIORITY, package=PACKAGE):
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
-        f'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{PACKAGE}">\n'
+        f'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}">\n'
         '    <application android:hasCode="false"/>\n'
         f'    <overlay android:isStatic="true" android:priority="{priority}" android:targetPackage="android"/>\n'
         '</manifest>\n'
@@ -273,9 +273,10 @@ def lenovo_arrays(product_img, work):
 
 # ---------------------------------------------------------------- the overlay
 
-def build_overlay(nits, backlight, work, priority=DEFAULT_PRIORITY):
-    """Signed overlay APK (bytes) with only the two arrays. The zip is written with fixed timestamps and stored
-    entries before zipalign / apksigner, so the result depends only on apktool's aapt2 and the inputs."""
+def package_overlay(name, package, values, work, priority=DEFAULT_PRIORITY, what='overlay'):
+    """Signed static overlay APK (path) targeting android with the given res/values/<file> contents. The zip is
+    written with fixed timestamps and stored entries before zipalign / apksigner, so the result depends only on
+    apktool's aapt2 and the inputs. Also used by tb/micmute.py (#171)."""
     t = miuicamera.tools()
     for n in ('testkey.pk8', 'testkey.x509.pem'):
         if not os.path.isfile(os.path.join(miuicamera.KEY_DIR, n)):
@@ -283,21 +284,19 @@ def build_overlay(nits, backlight, work, priority=DEFAULT_PRIORITY):
     src = os.path.join(work, 'overlay')
     os.makedirs(os.path.join(src, 'res', 'values'))
     with open(os.path.join(src, 'AndroidManifest.xml'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write(_manifest(priority))
+        f.write(_manifest(priority, package))
     with open(os.path.join(src, 'apktool.yml'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write(APKTOOL_YML)
-    items = lambda vs: ''.join(f'<item>{v}</item>' for v in vs)
-    with open(os.path.join(src, 'res', 'values', 'arrays.xml'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-                f'    <array name="{NITS}">{items(nits)}</array>\n'
-                f'    <integer-array name="{BACKLIGHT}">{items(backlight)}</integer-array>\n</resources>\n')
+        f.write(APKTOOL_YML.replace(f'apkFileName: {NAME}.apk', f'apkFileName: {name}.apk'))
+    for fn, xml in values.items():
+        with open(os.path.join(src, 'res', 'values', fn), 'w', encoding='utf-8', newline='\n') as f:
+            f.write(xml)
     built = os.path.join(work, 'built.apk')
-    miuicamera.run([t['apktool'], 'b', '-o', built, src], 'apktool 打包亮度 overlay')
+    miuicamera.run([t['apktool'], 'b', '-o', built, src], f'apktool 打包{what}')
     unsigned = os.path.join(work, 'unsigned.apk')
     with zipfile.ZipFile(built) as b, zipfile.ZipFile(unsigned, 'w') as u:
         names = sorted(b.namelist())
         if names != ['AndroidManifest.xml', 'resources.arsc']:
-            raise SourceError(f'亮度 overlay：apktool 打出的条目是 {names}')
+            raise SourceError(f'{what}：apktool 打出的条目是 {names}')
         for n in ('AndroidManifest.xml', 'resources.arsc'):
             info = zipfile.ZipInfo(n, ZIP_TIME)
             info.compress_type = zipfile.ZIP_STORED
@@ -311,7 +310,19 @@ def build_overlay(nits, backlight, work, priority=DEFAULT_PRIORITY):
                     '--cert', os.path.join(miuicamera.KEY_DIR, 'testkey.x509.pem'), '--out', signed, aligned],
                    'apksigner 签名')
     miuicamera.run([t['apksigner'], 'verify', signed], 'apksigner 核对签名')
+    return signed
+
+
+def build_overlay(nits, backlight, work, priority=DEFAULT_PRIORITY):
+    """Signed overlay APK (bytes) with only the two arrays."""
+    items = lambda vs: ''.join(f'<item>{v}</item>' for v in vs)
+    signed = package_overlay(NAME, PACKAGE, {'arrays.xml': (
+        '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+        f'    <array name="{NITS}">{items(nits)}</array>\n'
+        f'    <integer-array name="{BACKLIGHT}">{items(backlight)}</integer-array>\n</resources>\n')},
+        work, priority, '亮度 overlay')
     # read the result back: the arrays must come out exactly as given
+    t = miuicamera.tools()
     dec = os.path.join(work, 'check')
     miuicamera.run([t['apktool'], 'd', '-f', '-s', '-o', dec, signed], 'apktool 核对亮度 overlay')
     got = parse_arrays(dec)

@@ -102,6 +102,7 @@ Ubuntu 的 secilc 3.9 不认识 Android 17 新加的 `(policycap functionfs_secl
 product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、手写笔、电池属性、mi_ext 合并、查找设备、人脸）由 `tb710fu.py framework` 处理，见下面 #7。
 
 联想原装键盘的两份 keylayout（`Vendor_17ef_Product_6271.kl`，IIC `17ef:6271`；`Vendor_17ef_Product_187f.kl`，USB `17ef:187f`）也由 `framework` 生成：取**本版本自己的** `system/usr/keylayout/Generic.kl`，末尾加一行 `key usage 0x0c0391 MUTE`（联想原装键盘的麦克风静音键，原厂 ZUXOS 1.5.04.495 的 `Vendor_17ef_Product_6271.kl` 里就是同名映射；原厂文件另有一批联想扩展键名 `KEYBOARD_RESTORE`、`LENOVO_VOLUME_MUTE` 等，框架不认，整份复制会让 `KeyLayoutMap` 解析失败、静默退回 `Generic.kl`，所以不放静态副本，#135）。
+按下这个键平时由 AOSP 处理：`PhoneWindowManager.interceptKeyBeforeQueueing` 对 `KEYCODE_MUTE` 调 `toggleMicrophoneMuteFromKey()`，切换软件麦克风隐私开关（`SensorPrivacyManager`，和快捷开关 / 隐私设置里的麦克风开关是同一个状态）并弹出框架自带的提示（`mic_access_off_toast` / `mic_access_on_toast`，已本地化）。它先看 `supportsSensorToggle(MICROPHONE)`，即 framework-res 的 `config_supportsMicToggle`：小米平板 8 是 false（按键被静默丢掉），联想原厂（ZUXOS 1.5.04.495）是 true，原厂键盘策略切的也是同一个 `SensorPrivacyManager` 状态。所以 `framework` 照原厂在 `/product/overlay` 加一个只设 `config_supportsMicToggle=true` 的静态 overlay（`TB710FUMicToggleOverlay.apk`，`tools/tb/micmute.py`；打包、签名沿用亮度 overlay 的做法，读回核对；product / system_ext 已有 overlay 也设这个值时停下），services.jar 不改。原厂另有键盘上的静音指示灯和状态栏图标，这里没做（#171）。
 
 ## 下一步
 

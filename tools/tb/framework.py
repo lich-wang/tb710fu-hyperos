@@ -13,7 +13,9 @@ Every change and its reason is listed in docs/porting.md ("框架侧"). In short
               "TB710FU" to the Xiaomi framework), stylus on, skiagl;
               the two USB NCM overlays from work/overlay/ when present; Xiaomi Camera patched for the Lenovo camera
               HAL (front camera role, persist check; tb/miuicamera.py, #48), its stale prebuilt oat/ dropped; the system
-              updater (app/Updater) removed: it would fetch Xiaomi Pad 8's own OTA, whose firmware is for another SoC (#49)
+              updater (app/Updater) removed: it would fetch Xiaomi Pad 8's own OTA, whose firmware is for another SoC (#49);
+              overlay/TB710FUMicToggleOverlay.apk: config_supportsMicToggle on, so the Lenovo keyboard's microphone-mute
+              key toggles the microphone privacy state like on Lenovo's firmware (tb/micmute.py, #171)
 Files keep the uid/gid/mode/SELinux label of the official images; added files take them from a named source.
 
 Output: work/build/framework/<version>[-nofind][-debug]/{system,system_ext,product}.img + framework.json.
@@ -24,7 +26,7 @@ import errno, glob, json, os, re, shutil, stat, subprocess, sys, tarfile, time, 
 from pathlib import Path
 from xml.dom import minidom
 
-from . import face, layout, miuicamera, miuiinput, miuiservices, penrate
+from . import face, layout, micmute, miuicamera, miuiinput, miuiservices, penrate
 from .vendor import DISPLAYFEATURE_VERSION, PEN_FEATURES
 from .backup import file_sha256
 from .sources import WORK, SourceError
@@ -638,6 +640,15 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
             changes['product'].append('overlay/' + ov)
         else:
             print(f'  ⚠ 没有 work/overlay/{ov}：USB 网络共享（NCM）在 Mac 上可能用不了（见 hyperos/README.md）')
+    # Lenovo keyboard microphone-mute key: AOSP toggles the microphone privacy state only when framework-res says the
+    # device supports the toggle; Lenovo's framework-res does, Xiaomi Pad 8's does not (#171, tb/micmute.py)
+    print('  麦克风静音键：config_supportsMicToggle overlay…', flush=True)
+    mic_notes = micmute.check_others(os.path.join(P.root, 'overlay'), os.path.join(E.root, 'overlay'))
+    with open(os.path.join(P.root, micmute.APK), 'wb') as f:
+        f.write(micmute.build())
+    P.add(micmute.APK, meta['product']['overlay/NcmTetheringResCommon_Sys.apk'], 0o100644)
+    changes['product'].append(f'{micmute.APK}：config_supportsMicToggle=true（照联想原厂），键盘麦克风静音键由 AOSP 切换麦克风隐私开关并提示'
+                              + ''.join(f'；{n}' for n in mic_notes) + '（#171）')
     cam_dir = os.path.join(P.root, 'priv-app', 'MiuiCamera')
     cam = os.path.join(cam_dir, 'MiuiCamera.apk')
     if not os.path.isfile(cam):
