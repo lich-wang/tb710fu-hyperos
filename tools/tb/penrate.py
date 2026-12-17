@@ -7,12 +7,18 @@ change refresh rate to another value to support pen event", e.g. 144 -> 120), an
 InputFlinger + SurfaceFlinger (invokeSfBoost 119/120 -> notifyPenEvent -> a pen-safe rate for
 ro.surface_flinger.set_pen_timer_ms). Both are Xiaomi's here, which do not know about it.
 
+The stock system has two triggers (InputDispatcher::pokeUserActivityLocked): a stylus motion (119) and KEY 249 (120)
+from the touch chip, which sends that key once per frame while the pen is near, also at 90 / 144 Hz where no pen
+motion comes at all (ZuiSpecialPenReadyJudge: "special pen refresh rate is on, but rate cannot detect pen"); the
+key has no key code in any key layout and still goes on to the app, as here.
+
 Same idea in the Xiaomi system_server: InputManagerService.notifyStylusGestureStarted (called by the input reader
-when a stylus gesture starts) also calls TbPenRefreshRate.onStylus, which caps the refresh rate through the Xiaomi
+when a stylus gesture starts) and InputManagerService.interceptKeyBeforeQueueing (KEY 249 down without a key code,
+before the window manager policy) call TbPenRefreshRate, which caps the refresh rate through the Xiaomi
 DisplayModeDirectorStub.setLockedMaxRefreshRate (its MIUI vote, the same path Xiaomi uses to cap video): 120 Hz,
-or 60 Hz when the user picked a rate between them (90), re-read on every pen gesture (only a changed cap goes to
-Xiaomi). 5 s after the last pen gesture the cap is removed. The work runs on BackgroundThread; the input thread only
-re-posts two Handler callbacks.
+or 60 Hz when the user picked a rate between them (90), re-read on every pen event (only a changed cap goes to
+Xiaomi). 10 s after the last pen event (Lenovo ro.surface_flinger.set_pen_timer_ms=10000) the cap is removed. The
+work runs on BackgroundThread; the input thread only re-posts two Handler callbacks, at most every 100 ms.
 
 Like the other dex patches only the dex with InputManagerService goes through apktool (the new class is added to
 the same dex); the jar is the original one entry by entry with only that dex replaced, then zipalign. When an
@@ -33,24 +39,41 @@ CALL = ('    invoke-virtual {v0, p1, p2, p3}, Lcom/android/server/input/BatteryC
         '->notifyStylusGestureStarted(IJ)V\n')
 HOOK = ('\n    iget-object v0, p0, Lcom/android/server/input/InputManagerService;->mContext:Landroid/content/Context;\n\n'
         '    invoke-static {v0}, Lcom/android/server/display/mode/TbPenRefreshRate;->onStylus(Landroid/content/Context;)V\n')
+KEY_METHOD = '.method public interceptKeyBeforeQueueing(Landroid/view/KeyEvent;I)I'
+# v0 is free here: the next instruction loads the callbacks into it, then calls the window manager policy
+KEY_ANCHOR = ('    iget-object v0, p0, Lcom/android/server/input/InputManagerService;->mWindowManagerCallbacks:'
+              'Lcom/android/server/input/InputManagerService$WindowManagerCallbacks;\n')
+KEY_HOOK = ('    iget-object v0, p0, Lcom/android/server/input/InputManagerService;->mContext:Landroid/content/Context;\n\n'
+            '    invoke-static {v0, p1}, Lcom/android/server/display/mode/TbPenRefreshRate;'
+            '->onKey(Landroid/content/Context;Landroid/view/KeyEvent;)V\n\n')
 
 
 class Skip(Exception):
     """The anchors are not there: leave the jar as it is."""
 
 
+def method_body(smali, head):
+    if smali.count(head) != 1:
+        raise Skip(f'{head} 有 {smali.count(head)} 处（应为 1）')
+    body = smali[smali.index(head):]
+    return body[:body.index('.end method')]
+
+
 def patch_ims(smali):
     if MARK in smali:
         raise Skip('已经有补丁标记')
-    if smali.count(METHOD) != 1:
-        raise Skip(f'{METHOD} 有 {smali.count(METHOD)} 处（应为 1）')
-    body = smali[smali.index(METHOD):]
-    body = body[:body.index('.end method')]
-    if body.count(CALL) != 1:
-        raise Skip('notifyStylusGestureStarted 里找不到 BatteryController 的调用')
     if '.field private final mContext:Landroid/content/Context;' not in smali:
         raise Skip('InputManagerService 没有 mContext 字段')
-    return smali.replace(body, body.replace(CALL, CALL + HOOK, 1), 1)
+    body = method_body(smali, METHOD)
+    if body.count(CALL) != 1:
+        raise Skip('notifyStylusGestureStarted 里找不到 BatteryController 的调用')
+    key = method_body(smali, KEY_METHOD)
+    if key.count(KEY_ANCHOR) != 1 or not key[key.index(KEY_ANCHOR) + len(KEY_ANCHOR):].lstrip().startswith(
+            'invoke-interface {v0, p1, p2}, Lcom/android/server/input/InputManagerService$WindowManagerCallbacks;'
+            '->interceptKeyBeforeQueueing(Landroid/view/KeyEvent;I)I'):
+        raise Skip('interceptKeyBeforeQueueing 里找不到调用窗口策略的那两行')
+    smali = smali.replace(body, body.replace(CALL, CALL + HOOK, 1), 1)
+    return smali.replace(key, key.replace(KEY_ANCHOR, KEY_HOOK + KEY_ANCHOR, 1), 1)
 
 
 def check_stub(smali):

@@ -506,7 +506,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         for f in stale:
             if os.path.isfile(f):
                 os.remove(f)
-        changes['system'].append(f'framework/services.jar：用笔时刷新率上限 120 Hz（选 90 Hz 时 60 Hz），停笔 5 秒恢复（#160，'
+        changes['system'].append(f'framework/services.jar：用笔时刷新率上限 120 Hz（选 90 Hz 时 60 Hz），停笔 10 秒恢复，笔靠近的 249 键也算（#160，'
                                  f'{pr["dex"]}），去掉旧的 ' + '、'.join(pr['removed']))
     else:
         print(f'  ⚠ 用笔降刷新率补丁跳过（{pr["reason"]}）：90 / 144 Hz 下笔仍不能用', flush=True)

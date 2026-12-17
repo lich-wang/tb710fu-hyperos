@@ -5,8 +5,8 @@
 # interfaces
 .implements Ljava/lang/Runnable;
 
-# Pen-safe refresh rate cap (#160, tools/tb/penrate.py). onStylus runs on the input reader thread and only re-posts
-# two callbacks; run() works on BackgroundThread, the only thread touching sLocked.
+# Pen-safe refresh rate cap (#160, tools/tb/penrate.py). onStylus / onKey run on the input reader thread and only
+# re-post two callbacks (at most every 100 ms); run() works on BackgroundThread, the only thread touching sLocked.
 
 
 # static fields
@@ -15,6 +15,8 @@
 .field private static sContext:Landroid/content/Context;
 
 .field private static sHandler:Landroid/os/Handler;
+
+.field private static sLast:J
 
 .field private static sLocked:F
 
@@ -36,8 +38,39 @@
     return-void
 .end method
 
+.method public static onKey(Landroid/content/Context;Landroid/view/KeyEvent;)V
+    .locals 2
+
+    # the touch chip sends KEY 249 (no key code in any key layout) while the pen is near, also at the rates it cannot
+    # sense the pen at; Lenovo's InputDispatcher boosts on it too (ZuiSpecialPenReadyJudge)
+    invoke-virtual {p1}, Landroid/view/KeyEvent;->getScanCode()I
+
+    move-result v0
+
+    const/16 v1, 0xf9
+
+    if-ne v0, v1, :cond_done
+
+    invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I
+
+    move-result v0
+
+    if-nez v0, :cond_done
+
+    invoke-virtual {p1}, Landroid/view/KeyEvent;->getAction()I
+
+    move-result v0
+
+    if-nez v0, :cond_done
+
+    invoke-static {p0}, Lcom/android/server/display/mode/TbPenRefreshRate;->onStylus(Landroid/content/Context;)V
+
+    :cond_done
+    return-void
+.end method
+
 .method public static onStylus(Landroid/content/Context;)V
-    .locals 4
+    .locals 8
 
     const-class v0, Lcom/android/server/display/mode/TbPenRefreshRate;
 
@@ -73,6 +106,23 @@
     sput-object v2, Lcom/android/server/display/mode/TbPenRefreshRate;->sRelease:Lcom/android/server/display/mode/TbPenRefreshRate;
 
     :cond_init
+    # KEY 249 comes once per frame (144 a second): re-arm at most every 100 ms
+    invoke-static {}, Landroid/os/SystemClock;->uptimeMillis()J
+
+    move-result-wide v2
+
+    sget-wide v4, Lcom/android/server/display/mode/TbPenRefreshRate;->sLast:J
+
+    sub-long v4, v2, v4
+
+    const-wide/16 v6, 0x64
+
+    cmp-long v4, v4, v6
+
+    if-ltz v4, :cond_skip
+
+    sput-wide v2, Lcom/android/server/display/mode/TbPenRefreshRate;->sLast:J
+
     sget-object v2, Lcom/android/server/display/mode/TbPenRefreshRate;->sRelease:Lcom/android/server/display/mode/TbPenRefreshRate;
 
     invoke-virtual {v1, v2}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
@@ -84,12 +134,13 @@
 
     invoke-virtual {v1, v3}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z
 
-    const-wide/16 v2, 0x1388    # 5000 ms after the last pen gesture
+    const-wide/16 v2, 0x2710    # 10000 ms after the last pen event (Lenovo ro.surface_flinger.set_pen_timer_ms)
 
     sget-object p0, Lcom/android/server/display/mode/TbPenRefreshRate;->sRelease:Lcom/android/server/display/mode/TbPenRefreshRate;
 
     invoke-virtual {v1, p0, v2, v3}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
 
+    :cond_skip
     monitor-exit v0
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
