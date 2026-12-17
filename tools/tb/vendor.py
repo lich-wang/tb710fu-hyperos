@@ -878,6 +878,15 @@ def edit_vendor(src, dest, product=None):
     brightness_status = brightness.apply(dest, product) if product else '跳过：没给联想 product'
     df = overlay_xiaomi_displayfeature(dest, displayfeature_xiaomi())
     pc = mslg.apply(dest, displayfeature_xiaomi())
+    # The Lenovo vendor declares android.hardware.biometrics.face. MIUI Settings picks its face API from that
+    # feature (isUseNewFaceApi), so with it the enrollment goes to the QTI face HAL, which cannot work without the
+    # seccamdemo2/face3d TAs (#126). Without the declaration Settings uses the Xiaomi software face app instead.
+    face_feature = '/etc/permissions/android.hardware.biometrics.face.xml'
+    if debugfs(dest, f'stat {face_feature}', missing_ok=face_feature) is None:
+        face_feature_status = '跳过：vendor 没声明 android.hardware.biometrics.face'
+    else:
+        debugfs(dest, f'rm {face_feature}', write=True)
+        face_feature_status = (f'已移除 {face_feature}（让设置走小米软件人脸 com.miui.face 而不是缺 TA 的 QTI face HAL，#126）')
     if not fsck_clean(dest):
         raise SourceError('vendor: 改完后 e2fsck 检查不干净')
     run(resize, '-M', dest)
@@ -888,7 +897,7 @@ def edit_vendor(src, dest, product=None):
             'mtd_stub': mtd_status, 'touch_stub': touch_status, 'brightness_map': brightness_status,
             'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
             'after_sha256': hashlib.sha256(new.encode()).hexdigest(), 'displayfeature': df,
-            'pc_engine': pc}
+            'pc_engine': pc, 'face_feature': face_feature_status}
 
 
 def latest_lenovo():
@@ -999,6 +1008,9 @@ def report(out, res):
         elif pc:
             print(f'vendor 小米 PC 引擎（WPS Office PC 等，#137）：{len(pc["files"])} 个文件'
                   f'（{sum(f["bytes"] for f in pc["files"]) / 2**20:.0f} MiB），SELinux {pc["cil_lines"]} 条'
-                  + (f'（{len(pc["cil_dropped"])} 条用到本机策略没有的类型，没带）' if pc['cil_dropped'] else ''))
+                  + (f'（{len(pc["cil_dropped"])} 条用到本机策略没有的类型，没带）' if pc['cil_dropped'] else '')
+                  + ('；替换了联想的 ' + '、'.join(pc['replaced_file_contexts']) if pc.get('replaced_file_contexts') else ''))
+        if c.get('face_feature'):
+            print(f'vendor 人脸特性：{c["face_feature"]}')
     print(f'\n✅ {out}')
     return True

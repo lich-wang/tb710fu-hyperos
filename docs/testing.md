@@ -1,7 +1,7 @@
 # 新流程真机测试指南
 
-> **状态：多台平板真机跑通。** 原厂 ZUXOS 1.5.04.495 / 470 / 519 / 2.5.02.089 都有测试者两阶段刷入成功（macOS、Linux、Windows 刷机工具包），
-> 列表见 [README](../README.md) 的「状态」；参考平板另外跑通了不清数据升级、装 Freedom 后升级、`restore-stock`。还没有完整真机记录的：`restore`（写回自己的备份）。
+> **状态：多台平板真机跑通。** 原厂 ZUXOS 1.5.04.495 / 470 / 519 / 2.5.02.089 / 2.5.10.114 都有测试者两阶段刷入成功（macOS、Linux、Windows 刷机工具包），
+> 列表见 [README](../README.md) 的「状态」；参考平板另外跑通了不清数据升级、装 Freedom 后升级、`restore-stock`。`restore`（写回自己的备份）有一台真机记录（#10）：写回后要清一次数据。
 > 你的平板原厂版本、之前刷过什么都可能不一样，测试就是要回答"在别的机器上能不能开机、哪些功能正常"。
 
 新流程只用官方来源：联想原厂组件（从你的平板读，或联想官方 9008 包）+ 小米平板 8（yupei）官方 OTA，
@@ -31,7 +31,7 @@
 | Python | 3.8 以上，只用标准库 |
 | 工具 | `e2fsprogs`、`erofs-utils`（`mkfs.erofs` 需支持 `--tar`）、`lz4`、`7zz` 或 `7z`（读 .7z 包）、[bkerler/edl](https://github.com/bkerler/edl)、[GitHub CLI](https://cli.github.com/)（`gh`，已 `gh auth login`，用来提交报告） |
 | AOSP 工具 | 仓库自带，不用另外下载：`tools/avb/`（`avbtool.py` 和两把测试密钥）、`tools/mkbootimg/`（`mkbootimg.py`、`unpack_bootimg.py`）、`tools/apksign/`（重签小米相机的 AOSP 测试密钥），见 [tools/THIRD_PARTY.md](../tools/THIRD_PARTY.md) |
-| 小米相机前摄修复 | Java（JDK）、[apktool](https://apktool.org/)、`zipalign`、`apksigner`（Android SDK build-tools）：`framework` 给小米相机打补丁、`vendor` 生成自动亮度用的亮度映射 overlay 要用（见 [porting.md](porting.md) 的 #48、#134） |
+| 小米相机前摄修复 | Java（JDK）、[apktool](https://apktool.org/) 2.10.0 以上、`zipalign`、`apksigner`（Android SDK build-tools）：`framework` 给小米相机打补丁、`vendor` 生成自动亮度用的亮度映射 overlay 要用（见 [porting.md](porting.md) 的 #48、#134） |
 | 9008 加载器 | 仓库自带（`firmware/lenovo-zuxos-495/xbl_s_devprg_ns.melf`，联想官方原厂 495 线刷包里的那份），不用另外准备；`work/firehose/` 里放了别的、或 `--loader` 指定时用那个 |
 
 ```bash
@@ -43,6 +43,8 @@ export JAVA_HOME="$(brew --prefix openjdk)/libexec/openjdk.jdk/Contents/Home" PA
 brew install --cask android-commandlinetools && sdkmanager "build-tools;36.0.0"
 # Debian / Ubuntu
 sudo apt install e2fsprogs erofs-utils lz4 7zip python3 python3-venv gh default-jre-headless apktool zipalign apksigner
+# 发行版自带的 apktool 可能太旧（Ubuntu 26.04 是 2.7.0，解不了 Android 16 / 17 的资源表，#155）：
+# 先 apktool --version 看一下，低于 2.10.0 就按 https://apktool.org/ 装官方版本，放在 PATH 里排在 /usr/bin 前面
 # edl（两边一样；固定在真机验证过的提交，较新的版本连接 9008 加载器会出错，见 #80）
 python3 -m venv tools/venv && tools/venv/bin/pip install git+https://github.com/bkerler/edl@1cda1a616748d608667b2d13b73a28d3197ceb45
 ```
@@ -125,6 +127,8 @@ python3 tools/tb710fu.py flash --stage upgrade             # 确认词 upgrade�
 python3 tools/tb710fu.py restore --dry-run
 python3 tools/tb710fu.py restore        # 用你这台平板自己的备份写回启动链和 super（不碰 userdata）
 ```
+
+写回后第一次开机会卡在开机动画（原系统用不了澎湃 OS 迁移过的 `/data`，system_server 在 PackageManagerService 处反复崩溃），要进原厂 recovery（`adb reboot recovery`，或关机后按键）选 Wipe data/factory reset 清一次数据，之后进原系统的开机向导（#10 真机记录）。
 
 想从联想原厂系统重新开始，或者 `restore` 因为分区表变了用不了：`restore-stock` 用联想官方原厂 ZUXOS 1.5.04.495 线刷包恢复
 （会清空数据，不写唯一数据分区；也要先有这台平板的完整备份；包有解压密码，本仓库不提供）。

@@ -101,6 +101,8 @@ Ubuntu 的 secilc 3.9 不认识 Android 17 新加的 `(policycap functionfs_secl
 
 product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、手写笔、电池属性、mi_ext 合并、查找设备、人脸）由 `tb710fu.py framework` 处理，见下面 #7。
 
+联想原装键盘的两份 keylayout（`Vendor_17ef_Product_6271.kl`，IIC `17ef:6271`；`Vendor_17ef_Product_187f.kl`，USB `17ef:187f`）也由 `framework` 生成：取**本版本自己的** `system/usr/keylayout/Generic.kl`，末尾加一行 `key usage 0x0c0391 MUTE`（联想原装键盘的麦克风静音键，原厂 ZUXOS 1.5.04.495 的 `Vendor_17ef_Product_6271.kl` 里就是同名映射；原厂文件另有一批联想扩展键名 `KEYBOARD_RESTORE`、`LENOVO_VOLUME_MUTE` 等，框架不认，整份复制会让 `KeyLayoutMap` 解析失败、静默退回 `Generic.kl`，所以不放静态副本，#135）。
+
 ## 下一步
 
 - **#6（vendor/odm）✅**：`tb710fu.py vendor`。
@@ -181,6 +183,11 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     由 `DisplayFeatureManagerService` 把蓝光过滤（`screen_paper_texture_level` / `screen_paper_texture_level_classic`）
     经 `ColorDisplayManager.setNightDisplayActivated` / `setNightDisplayColorTemperature` 同步到 AOSP 夜间显示；
     纸质纹理 `screen_texture_eyecare_level` 不动。
+    - 同步只在 `DisplayFeatureManagerService` 收到 `PHASE_BOOT_COMPLETED`（`mBootCompleted`）后执行，并在那里补一次同步
+      （开机前就开着护眼的情况）：更早的 `PHASE_SYSTEM_SERVICES_READY` 收到 `MSG_UPDATE_USERCHANGE` 时第一个用户还没启动，
+      `ColorDisplayService.mCurrentUser` 仍是 `USER_NULL`，写 `Settings.Secure` 抛
+      `IllegalArgumentException: Call does not support special user #-10000`，`system_server` 崩溃、开机卡 logo 循环
+      （#175，2026-12-13 真机 logcat 复现）；
     - 等级 50..255 线性映射到本机夜间显示的色温范围（运行时取 `ColorDisplayManager.getMaximum/MinimumColorTemperature`，
       即 `config_nightDisplayColorTemperatureMax/Min`；OS4.0.12.0 上是 4082K..2596K，AOSP 会把超出的值压到这个范围里）；
     - 和小米相机补丁一样只让 dex 过 apktool（不加新工具），jar 按原条目逐条重打包、只换打了补丁的 dex，再 zipalign；
@@ -191,7 +198,8 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       按 `screen_color_level` 在 DisplayTransformManager 的独立层（0x7f）放对角矩阵：暖色 = 6000K、冷色 = 7000K 的普朗克白点
       相对 6500K（线性 sRGB，最大分量归一到 1），自然 = 去掉矩阵；和夜间显示（护眼）等其他层由 AOSP 相乘。
       “智能色温调节”要色温传感器（这台平板有没有、联想 vendor 是否提供未查），不处理。
-    - 两个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的调用点；
+    - 两个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的调用点、
+      `mBootCompleted` 字段及其赋值点；
       色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段），缺失或不唯一时
       只跳过那一个，另一个照打；都跳过时 jar 原样保留。构建继续，原因写进 framework.json（`miuiservices.skipped`）；
     - 去掉按旧 dex 编译的 `framework/oat/*/miui-services.{odex,vdex,art}` 和 `miui-services.jar.prof`（否则 ART 校验和不符、
@@ -238,6 +246,9 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     **软件人脸 `com.miui.face`**（系统应用，平台证书签名、system uid，自己做比对）。`framework` 把它放进 product 的 `app/Biometric`，
     并把 `device_features/yupei.xml` 的 `support_tee_face_unlock` 改成 `false`（小米框架 `MiuiFaceManager` 就走不需要 TEE 的路径；
     不加 `android.hardware.biometrics.face` feature，设置走小米自己的录入流程）。真机（2026-12-09）：录入、锁屏解锁正常。
+    - 设置按 `hasSystemFeature("android.hardware.biometrics.face")` 选录入接口（`isUseNewFaceApi`）：有这个 feature 就走 AOSP `FaceManager`
+      → 联想高通 face HAL（缺 TA），录入失败。联想 1.5.04.495 的 vendor 没有声明它；2.5.02.089 的 vendor 带
+      `/etc/permissions/android.hardware.biometrics.face.xml`，`vendor` 构建时删掉（`vendor.json` 的 `face_feature`，#157）。
     - 来源：红米平板 Pro（dizi）官方整包 `OS3.0.308.0.WNSCNXM` 的 `/product/app/Biometric/Biometric.apk`（1.45.2，未改动）。
       `tools/tb/face.py` 只下载 payload 里装着这个文件的 32 个操作（约 45 MB，每段按官方清单的 sha256 核对），在稀疏镜像里还原后
       用 `dump.erofs --cat` 取出（要 erofs-utils 1.8+）；不行再从本项目 Release `face-1.45.2` 下载同一个文件。最后都按 APK 的 sha256 核对，

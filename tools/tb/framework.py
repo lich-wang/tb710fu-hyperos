@@ -35,6 +35,11 @@ from erofs_meta import Erofs  # noqa: E402
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 KEYLAYOUTS = ('Vendor_17ef_Product_617f.kl',   # Lenovo Tab Pen Plus
               'hall_irq.kl')                   # magnetic cover: hall sensor keys -> sleep / wake (#54)
+# Lenovo keyboard: a device layout replaces Generic.kl whole, so these two are generated from this Xiaomi version's
+# own Generic.kl plus the microphone-mute key, not shipped as copies (#135).
+KEYBOARD_KL = ('Vendor_17ef_Product_6271.kl',  # Lenovo Keyboard Pack, IIC 17ef:6271
+               'Vendor_17ef_Product_187f.kl')  # the same keyboard over USB 17ef:187f
+MUTE_KEY = 'key usage 0x0c0391 MUTE'           # HID usage 0x0c0391; stock ZUXOS 6271.kl maps it the same way
 OVERLAYS = ('TB710FUTetheringOverlay.apk', 'TB710FUConnectivityOverlay.apk')
 MTIME = 1230768000
 
@@ -276,7 +281,8 @@ def apk_certs(apk):
     t = miuicamera.find('apksigner')
     if not t:
         raise SourceError('没有 apksigner：在 Android SDK build-tools 里（见 docs/testing.md）')
-    r = subprocess.run([t, 'verify', '--print-certs', apk], capture_output=True, text=True, env=miuicamera.tool_env())
+    r = subprocess.run([t, 'verify', '--print-certs', apk], capture_output=True, text=True,
+                       encoding='utf-8', errors='replace', env=miuicamera.tool_env())
     if r.returncode:
         raise SourceError(f'apksigner 核对 {apk} 的签名失败：{(r.stderr or r.stdout).strip()[-400:]}')
     return sorted(set(re.findall(r'certificate SHA-256 digest: ([0-9a-f]{64})', r.stdout)))
@@ -286,7 +292,8 @@ def apk_badging(apk):
     t = miuicamera.find('aapt2')
     if not t:
         raise SourceError('没有 aapt2：在 Android SDK build-tools 里（见 docs/testing.md）')
-    r = subprocess.run([t, 'dump', 'badging', apk], capture_output=True, text=True)
+    r = subprocess.run([t, 'dump', 'badging', apk], capture_output=True, text=True,
+                       encoding='utf-8', errors='replace')
     if r.returncode:
         raise SourceError(f'aapt2 读不了 {apk}：{(r.stderr or r.stdout).strip()[-400:]}')
     pkg = re.search(r"^package: name='([^']+)' versionCode='([^']*)' versionName='([^']*)'", r.stdout, re.M)
@@ -511,6 +518,27 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         shutil.copyfile(os.path.join(REPO, 'hyperos', 'keylayout', name), os.path.join(S.root, kl))
         S.add(kl, meta['system']['system/usr/keylayout/Generic.kl'], 0o100644)
         changes['system'].append(kl)
+    # Lenovo's own keylayout names (KEYBOARD_RESTORE, LENOVO_VOLUME_MUTE, ...) are unknown to this framework and a
+    # single bad line makes KeyLayoutMap fall back to Generic.kl silently, so the stock file cannot be copied as is.
+    # Take this Xiaomi version's Generic.kl and add the microphone-mute key at the end (#135).
+    generic_kl = 'system/usr/keylayout/Generic.kl'
+    with open(os.path.join(S.root, generic_kl), 'rb') as f:
+        generic = f.read()
+    if not generic.endswith(b'\n'):
+        generic += b'\n'
+    # A second entry for the same usage is a parse error too (KeyLayoutMap: duplicate entry), so add the line only
+    # when this version's Generic.kl does not map usage 0x0c0391 already.
+    mapped = re.search(rb'^\s*key\s+usage\s+0x0*c0391\b', generic, re.M | re.I)
+    extra = b'' if mapped else MUTE_KEY.encode() + b'\n'
+    for name in KEYBOARD_KL:
+        kl = 'system/usr/keylayout/' + name
+        if kl in meta['system']:
+            raise SystemExit(f'小米 system 里已经有 {kl}，不覆盖；请核对后再改 KEYBOARD_KL（#135）')
+        with open(os.path.join(S.root, kl), 'wb') as f:
+            f.write(generic + extra)
+        S.add(kl, meta['system'][generic_kl], 0o100644)
+        changes['system'].append(kl + ('（Generic.kl 原样，已有 usage 0x0c0391）' if mapped
+                                       else '（Generic.kl + ' + MUTE_KEY + '）'))
     if debug:
         rc2 = 'system/etc/init/tb710fu_adb.rc'
         open(os.path.join(S.root, rc2), 'w').write(DEBUG_RC)

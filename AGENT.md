@@ -3,8 +3,8 @@
 你是一个能执行命令的 AI 编程 Agent。用户请你用本仓库的**新流程**（`tools/tb710fu.py`），把联想小新 Pad Pro GT（TB710FU）
 刷成小米澎湃 OS 4（HyperOS 4），并把结果报告回本仓库。
 
-- **新流程还在测试**：作者的参考平板和多位测试者的平板（原厂 ZUXOS 1.5.04.495 / 470 / 519 / 2.5.02.089，macOS、Linux、Windows 刷机工具包）
-  已真机两阶段刷入成功，列表见 README 的「状态」；`restore`（写回自己的备份）还没有完整的真机记录。每台平板情况可能不同，用户是来帮忙做真机测试的。
+- **新流程还在测试**：作者的参考平板和多位测试者的平板（原厂 ZUXOS 1.5.04.495 / 470 / 519 / 2.5.02.089 / 2.5.10.114，macOS、Linux、Windows 刷机工具包）
+  已真机两阶段刷入成功，列表见 README 的「状态」；`restore`（写回自己的备份）有一台真机记录：写回后要在原厂 recovery 里清一次数据才能开机。每台平板情况可能不同，用户是来帮忙做真机测试的。
   开始前把这件事告诉用户，确认用户接受变砖、清空数据的风险。
 - **电脑**：macOS、Linux 直接用本仓库；Windows 用刷机工具包（`kit/README.md`）。
 - 本文件是你的**规程**；步骤和背景以 [`docs/testing.md`](docs/testing.md) 为准，原理见 [`docs/boot-chain.md`](docs/boot-chain.md)、[`docs/porting.md`](docs/porting.md)。开始前读完这几份。
@@ -131,7 +131,7 @@
 
 **回到原系统**（只在用户提出、并同意后）：用户拔线 → 长按电源 15–20 秒关机 → 按住音量+插线，重新进 9008（必须重新进：firehose 还在跑时读不到芯片序列号，`restore` 会拒绝）→
 `restore --dry-run --no-reset`（预演完留在 9008，不让平板带着有问题的分区开机），把计划给用户看 → 用户同意后，用户再拔线 → 长按电源 15–20 秒关机 → 按住音量+插线，重新进 9008
-（`restore` 要读芯片序列号，所以还要再进一次）→ `restore`，确认词由用户决定。`restore` 不碰 userdata，第一阶段清过的数据回不来。
+（`restore` 要读芯片序列号，所以还要再进一次）→ `restore`，确认词由用户决定。`restore` 不碰 userdata，第一阶段清过的数据回不来。写回后第一次开机会卡在开机动画（原系统用不了澎湃 OS 迁移过的 `/data`，system_server 在 PackageManagerService 处反复崩溃），要进原厂 recovery（`adb reboot recovery`，或关机后按键）选 Wipe data/factory reset 清一次数据：这会清空平板上的数据，先告诉用户、用户同意后由用户自己在平板上操作（#10）。
 
 **`restore` 用不了时（例如分区表已经变了），或者用户想回到联想原厂**（只在用户提出、并同意后）：用 `restore-stock` 恢复成联想官方原厂 ZUXOS 1.5.04.495
 （它同样要求有这台平板的完整备份），步骤同上

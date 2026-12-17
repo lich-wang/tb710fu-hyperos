@@ -68,6 +68,7 @@ FILE_CONTEXTS = (
     r'/data/rootfs(/.*)?    u:object_r:mslg_tmp_file:s0',
     r'/data/vendor/rootfs(/.*)?    u:object_r:mslg_rootfs_file:s0',
 )
+LENOVO_SHM = (b'/dev/shm(/.*)?', b'u:object_r:pcsys_rootfs_file:s0')   # ZUXOS 2.5.02.089 vendor_file_contexts
 PROPERTY_CONTEXT_KEYS = (b'persist.vendor.unzip.mslgrootfs', b'vendor.mslgrootfs.isready', b'vendor.mslgrootfs.version',
                          b'vendor.setup.mslgrootfs', b'vendor.mslg.', b'ro.vendor.mslg.rootfs.version')
 XIAOMI_VERSION_SUFFIX = '_202404'
@@ -161,8 +162,14 @@ def prepare(xdir, xinfo, vendor_files):
     if re.search(r'^\s*' + re.escape(PROP[0]) + r'\s*=', bp, re.M):
         return None, f'vendor build.prop 已经有 {PROP[0]}'
     pc = vendor_files[PC]
-    if b'mslg' in pc or b'mslg' in vendor_files[FC] or b'/dev/msl' in vendor_files[FC] or b'/dev/shm' in vendor_files[FC]:
+    if b'mslg' in pc or b'mslg' in vendor_files[FC] or b'/dev/msl' in vendor_files[FC]:
         return None, 'vendor 的文件 / 属性上下文里已经有 mslg'
+    # the rootfs needs /dev/shm labelled shmfs. A Lenovo vendor that labels it pcsys_rootfs_file (its own PC engine,
+    # ZUXOS 2.5.02.089) gets that one line replaced; any other /dev/shm entry is not ours to override
+    shm = [l.strip() for l in vendor_files[FC].split(b'\n') if l.strip().startswith(b'/dev/shm')]
+    unknown = [l for l in shm if l.split() != list(LENOVO_SHM)]
+    if unknown:
+        return None, f'vendor 的 file_contexts 里 /dev/shm 有不认识的条目：{unknown[0].decode("utf-8", "replace")}'
 
     # yupei's policy, contexts and files
     xcil = erofs_cat(imgs['vendor'], '/etc/selinux/vendor_sepolicy.cil').decode('utf-8', 'surrogateescape')
@@ -211,7 +218,8 @@ def prepare(xdir, xinfo, vendor_files):
                 return None, f'odm:{src} 里 libc++.so 依赖不是一个（{n}）'
         files.append((dest, data, mode, gid, f'u:object_r:{label}:s0'))
     return {'version': vers, 'cil': lines, 'dropped': dropped, 'files': files, 'props': [f'{PROP[0]}={PROP[1]}'],
-            'property_contexts': [l.decode() for l in xprops], 'file_contexts': list(FILE_CONTEXTS)}, None
+            'property_contexts': [l.decode() for l in xprops], 'file_contexts': list(FILE_CONTEXTS),
+            'replaced_file_contexts': [l.decode() for l in shm]}, None
 
 
 def _mkdir(img, path, label):
@@ -273,10 +281,15 @@ def apply(img, xdir):
                          + r['cil']), (FC, r['file_contexts']), (PC, r['property_contexts']),
                         ('/build.prop', r['props'])):
         original = read_regular(img, path)
+        if path == FC and r['replaced_file_contexts']:
+            # replace the Lenovo /dev/shm label (checked in prepare) instead of leaving two entries for the path
+            drop = {l.encode() for l in r['replaced_file_contexts']}
+            original = b'\n'.join(l for l in original.split(b'\n') if l.strip() not in drop)
         replace_file(img, path, original + (b'' if original.endswith(b'\n') else b'\n')
                      + ''.join(f'{l}\n' for l in lines).encode())
     return {'source': source, 'version': VERSION, 'sepolicy_version': r['version'],
             'files': [{'path': d, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'label': label}
                       for d, data, _, _, label in r['files']],
             'cil_lines': len(r['cil']), 'cil_dropped': r['dropped'], 'props': r['props'],
-            'property_contexts': r['property_contexts'], 'file_contexts': r['file_contexts']}
+            'property_contexts': r['property_contexts'], 'file_contexts': r['file_contexts'],
+            'replaced_file_contexts': r['replaced_file_contexts']}

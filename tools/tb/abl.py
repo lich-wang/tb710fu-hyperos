@@ -1,6 +1,7 @@
-"""abl: the AOSP-capable Lenovo ABL that replaces the stock ZUXOS ABL (1.5.04.495, 1.5.04.519, 2.5.02.089, ...).
+"""abl: the AOSP-capable Lenovo ABL that replaces the stock ZUXOS ABL (1.5.04.495, 1.5.04.519, 2.5.02.089, 2.5.10.114, ...).
 
-Lenovo's stock ZUXOS ABLs (1.5.04.495, 1.5.04.519, 2.5.02.089 and the older one an OTA leaves in the other slot) carry the AOSP test key only as a second copy: the key it verifies vbmeta
+Lenovo's stock ZUXOS ABLs (1.5.04.495, 1.5.04.519, 2.5.02.089 and the older one an OTA leaves in the other slot;
+2.5.10.114 by hash only, not analysed) carry the AOSP test key only as a second copy: the key it verifies vbmeta
 with is Lenovo's own (the same evidence as the Y700 Gen 4 OEM ABL, which rejects test-key vbmeta while it holds
 such a copy). A test-key boot chain therefore also needs the ABL of CN ZUI 17.0.04.279, which holds only the test
 key. The "495 no-unlock supplement" writes exactly that ABL, and the reference tablet has run it for months.
@@ -36,8 +37,17 @@ OEM_EFFECTIVE = {
     '8787d92eb449c1f619807ee73f54eee120607ed539575b8a26a8378ee282a93e': 'ZUXOS 1.5.04.495（联想官方原厂）',
     'b48946cec1b4ce819b8bcf6606e7b9c8aba7d7299c30bc93328e48397579b628': 'ZUXOS 1.5.04.519（联想官方原厂）',
     '1b6cabbf97dbcd6d7fd0511e366290846b8cbc8a1661f46aeb529273e346aa8e': 'ZUXOS 2.5.02.089（联想官方原厂，Android 17）',
+    # #165: sha256 read by the reporter (1 MiB partition a66b8958…); recognised by hash only (in UNANALYSED below)
+    'e915339d453cf4a4f755d81706cc1e10a2b474fab9bcb630dbb00500f280b143': 'ZUXOS 2.5.10.114（联想官方原厂，Android 17）',
     # the older stock ABL an A/B OTA to 495 / 519 leaves in the other slot (installer #147, #86 here)
     'e0e7b6bdfbc2dedeeebae262e84cd909b8bf126def8cfd9ec1983c6a5d11e9aa': '联想官方原厂（OTA 前的旧版本）',
+}
+
+# Recognised by hash without the effective-key analysis above (no copy of the file): replaced the same way, on the
+# evidence of the device (Lenovo-signed chain boots green; a tester booted after the 279 swap, #168), but the
+# key it verifies with is reported as not analysed.
+UNANALYSED = {
+    'e915339d453cf4a4f755d81706cc1e10a2b474fab9bcb630dbb00500f280b143',
 }
 
 
@@ -48,10 +58,12 @@ def classify(data):
     trusts_testkey False   with replace=True: a known stock 495 ABL that the pinned ABL replaces;
     otherwise              what check_abl says (unknown mixed ABLs stay "cannot tell")."""
     res = avb.check_abl(data)
-    known = OEM_EFFECTIVE.get(sha256(data.rstrip(b'\0')))
+    digest = sha256(data.rstrip(b'\0'))
+    known = OEM_EFFECTIVE.get(digest)
     if known:
-        res.update(trusts_testkey=False, replace=True, known=known, error=None,
-                   effective='联想自己的密钥（测试密钥只是第二份副本）')
+        effective = ('联想自己的密钥（推测：只按 sha256 认出，没做有效密钥分析；平板上联想密钥签的启动链是 green）'
+                     if digest in UNANALYSED else '联想自己的密钥（测试密钥只是第二份副本）')
+        res.update(trusts_testkey=False, replace=True, known=known, error=None, effective=effective)
     return res
 
 
@@ -142,6 +154,6 @@ def report(path, info):
     print(f'  {info["bytes"]} 字节，sha256 {info["sha256"]}')
     print(f'  {info["source"]}；内置根公钥 {", ".join(k["name"] or k["sha1"] for k in info["keys"])}；'
           f'签名证书 {", ".join(info["signer"]) or "?"}')
-    print('\n✅ 刷机包会在设备 abl 是联想原厂的（495、519、2.5.02.089 等）时把当前槽 abl 换成它')
+    print('\n✅ 刷机包会在设备 abl 是联想原厂的（495、519、2.5.02.089、2.5.10.114 等）时把当前槽 abl 换成它')
     return True
 

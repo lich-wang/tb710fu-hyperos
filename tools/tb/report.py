@@ -4,7 +4,7 @@ Collected from what the earlier steps wrote under work/: the device profile (che
 (pull), the latest Xiaomi import (import), the latest flash package (package) and the repository revision.
 The chip serial is shortened; nothing from the backup or the images themselves is included.
 """
-import glob, json, os, subprocess
+import glob, json, os, re, subprocess
 
 from .sources import REPO, WORK
 
@@ -30,7 +30,7 @@ def short_serial(s):
 
 def revision():
     """git describe of the checkout; for a Release flash-kit zip (no .git) the COMMIT and kit/VERSION files the
-    release build writes into it (#127)."""
+    release build writes into it; for a GitHub source zip tools/tb/REVISION (export-subst) (#127)."""
     try:
         r = subprocess.run(['git', '-C', REPO, 'describe', '--always', '--dirty'], capture_output=True, text=True,
                            timeout=10)
@@ -49,6 +49,10 @@ def revision():
     commit, version = first_line('COMMIT'), first_line('kit', 'VERSION')
     if commit:
         return (f'工具包 v{version}（{commit[:7]}）' if version else commit[:7])
+    # a source zip from GitHub (git archive): .gitattributes export-subst writes the commit into this file
+    archived = first_line('tools', 'tb', 'REVISION')
+    if re.fullmatch(r'[0-9a-f]{40}', archived):
+        return f'{archived[:7]}（源码 zip）'
     return '?'
 
 
