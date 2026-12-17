@@ -340,20 +340,26 @@ def add_software_face(P, meta, sysroot, apk, df):
     return f'{FACE_APP} {b["version"]}，sha256 {file_sha256(apk)[:16]}…'
 
 
-def patch_device_features(path):
-    """The yupei fpsList has 120/90/60 while the panel, the UI and the display HAL also do 144.
-    Add 144 so the MIUI refresh-rate policy accepts the selection instead of falling back to 60 (#97)."""
+def patch_device_features(path, add144):
+    """The yupei fpsList has 120/90/60 (the refresh rates offered in Settings).
+    - add 144 (add144) when the panel, the UI and the display HAL also do it, so the MIUI refresh-rate policy
+      accepts the selection instead of falling back to 60 (#97);
+    - drop 90: the panel cannot sense the pen at all at 90 Hz (not even the pen-near key penrate.py reacts to), and
+      the Lenovo stock settings offer 60 / 120 / 144 only (performanceconfig.xml AvailableRefreshRateListForSettings,
+      90 commented out), #160.
+    Returns (before, after); the file is only written when they differ."""
     s = open(path, encoding='utf-8', errors='surrogateescape').read()
     m = re.search(r'<integer-array name="fpsList">.*?</integer-array>', s, re.S)
     if not m:
         raise SourceError('device_features/yupei.xml 里找不到 fpsList')
     nums = [int(x) for x in re.findall(r'<item>(\d+)</item>', m.group(0))]
-    if 144 in nums:
-        return False
-    body = ''.join(f'        <item>{n}</item>\n' for n in sorted(set(nums) | {144}, reverse=True))
+    after = sorted((set(nums) - {90}) | ({144} if add144 else set()), reverse=True)
+    if after == nums:
+        return nums, after
+    body = ''.join(f'        <item>{n}</item>\n' for n in after)
     block = '<integer-array name="fpsList">\n' + body + '    </integer-array>'
     open(path, 'w', encoding='utf-8', errors='surrogateescape').write(s[:m.start()] + block + s[m.end():])
-    return True
+    return nums, after
 
 
 def system_prop(lines, debug):
@@ -619,14 +625,11 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         changes['product'].append('device_features/yupei.xml：人脸解锁（' + disable_face_unlock(df) + '，#118）')
     # 144 Hz only with the displayfeature HAL that vendor installs for this same verified Xiaomi version: without it
     # the entry is offered but does nothing (package checks vendor really has the HAL from this package, #97)
-    if info['version'] == DISPLAYFEATURE_VERSION:
-        fps144 = patch_device_features(df) or 'already'
-        changes['product'].append('device_features/yupei.xml：fpsList 加入 144（#97）'
-                                  + ('' if fps144 is True else '（已有 144，未改）'))
-    else:
-        fps144 = False
-        changes['product'].append(f'device_features/yupei.xml：fpsList 不加 144（displayfeature HAL 只验证过 '
-                                  f'{DISPLAYFEATURE_VERSION}，#97）')
+    fps144 = info['version'] == DISPLAYFEATURE_VERSION
+    before, after = patch_device_features(df, fps144)
+    changes['product'].append(f'device_features/yupei.xml：fpsList {before} → {after}（'
+                              + ('加 144，#97' if fps144 else f'不加 144：displayfeature HAL 只验证过 {DISPLAYFEATURE_VERSION}，#97')
+                              + '；去掉 90：屏幕 90 Hz 下感应不到笔，联想原厂也只给 60/120/144，#160）')
     for ov in OVERLAYS:
         src = os.path.join(WORK, 'overlay', ov)
         if os.path.exists(src):

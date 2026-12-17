@@ -114,7 +114,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     vndbinder / hwbinder、显示属性和数据目录、SurfaceFlinger / system_server / 设置的调用；借联想显示 HAL 的域时打不开 `/dev/vndbinder`，服务一启动就退出。
     平台类型按 vendor 的 `plat_sepolicy_vers.txt` 取版本，先在 `plat_pub_versioned.cil` 里核对存在；和 yupei 系统侧策略联编通过，neverallow 与不加时同为 84 处）和 7 个显示属性（`build.prop` 按键判断，已有不同的值时保留原值并在报告里列出）。
     任何一项对不上都整体跳过 HAL，原因记进 `vendor.json`；`vendor.json` 记下所用小米底包的目录。
-    framework 只在同一个已验证版本上给 `device_features/yupei.xml` 的 `fpsList` 加 144；`package` 发现 framework 加了 144、
+    framework 只在同一个已验证版本上给 `device_features/yupei.xml` 的 `fpsList` 加 144（90 总是去掉，见下面 #160）；`package` 发现 framework 加了 144、
     但 vendor 没装 HAL 或用的不是同一个小米底包时拒绝打包（否则设置里有 144 Hz、选了不生效）。
   - 查找设备（#89）：小米的 `com.xiaomi.finddevice` 在类初始化里每秒找一次 `vendor.xiaomi.hardware.aidl.mtdservice.IMTService/default`
     （找不到再找 HIDL 版），找不到就一直等：碰到它的线程全部卡住（推测是 ANR 的来源），日志里每秒刷 SELinux 拒绝。小米的 `/odm/bin/mtd`
@@ -179,6 +179,9 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       在 BackgroundThread 上经小米 `DisplayModeDirectorStub.setLockedMaxRefreshRate` 把上限设为 120 Hz（用户选的是 90 Hz 时 60 Hz；每次笔事件重新读设置，上限变了才通知小米），
       最后一次笔事件 10 秒后去掉上限；输入线程最多每 100 ms 重排一次两个回调。这是小米限制视频刷新率用的同一条投票（MIUI vote，优先级 24，取与用户设置的较小值）。
       原厂另有 `ZuiSpecialPenWidenRange`（60 Hz 上限放宽到 90，给别的机型用），这里不需要。
+      90 Hz 下参考平板实测笔悬停、书写时笔设备和触摸屏设备都没有任何笔相关事件（连 KEY 249 也没有），没有可触发的信号；
+      联想原厂设置也不提供 90（`/system/etc/performanceconfig.xml` 的 `AvailableRefreshRateListForSettings` 只有 60 / 120 / 144，90 注释掉），
+      所以 framework 从 `fpsList` 去掉 90。
       同 miui-services 的做法：只让含 `InputManagerService` 的 dex 过 apktool、新类放进同一个 dex（`DisplayModeDirectorStub` 也必须在这个 dex 里，按签名核对 `setLockedMaxRefreshRate(F)V`），jar 逐条重打包，
       去掉旧的 `framework/oat/*/services.{odex,vdex,art}`、`services.jar.prof` 和它们的 `.fsv_meta`；锚点不在就跳过（`framework.json` 的 `penrate`）。
   - **system_ext**：`framework/miui-services.jar` 打护眼（#122）和色温（#139）补丁（`tools/tb/miuiservices.py`）后重新打包；两个补丁都跳过时原样复制镜像。
