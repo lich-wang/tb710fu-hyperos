@@ -64,7 +64,9 @@ python3 tools/tb710fu.py doctor --usb                 # 9008 实操：按提示�
 
 - `doctor` 每一项没准备好都会给出处理办法，缺的下载会直接给出地址和字节数。全部 ✅ 再往下走。
 - **小米底包**（必需）：yupei 卡刷全量包（约 10 GB），放到 `work/`。验证过的版本任选一个，推荐最新的；地址 `doctor` 会打印：
-  - `OS4.0.12.0.XPZCNXM`（2026-11-03，推荐）：
+  - `OS4.0.14.0.XPZCNXM`（2026-12-16，推荐）：
+    `https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.14.0.XPZCNXM/yupei-ota_full-OS4.0.14.0.XPZCNXM-user-17.0-34a8920110.zip`
+  - `OS4.0.12.0.XPZCNXM`（2026-11-03）：
     `https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.12.0.XPZCNXM/yupei-ota_full-OS4.0.12.0.XPZCNXM-user-17.0-e8fb5f8e57.zip`
   - `OS4.0.5.0.XPZCNXM`：
     `https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.5.0.XPZCNXM/yupei-ota_full-OS4.0.5.0.XPZCNXM-user-17.0-4fe489f542.zip`
@@ -190,5 +192,5 @@ python3 tools/tb710fu.py report     # 原来的版本线索、ABL 状态和公�
   这个判断来自静态分析和 Y700 四代的实证，TB710FU 原厂 495 上的第一次刷入正是要验证它。报告里请写明 `check` 的结论。
 - **海外版（ROW）**：ROW 官方包的 rawprogram 是加密的，`pull --package` 用不了；平板还是原厂系统时可以 `pull` 自己的备份。
 - [porting.md](porting.md) 里标了"待真机"的项，例如设备兼容性矩阵缺的两个框架服务、联想自己的 lwky 服务。
-- 验证过的小米版本：yupei `OS4.0.5.0.XPZCNXM`、`OS4.0.12.0.XPZCNXM`。更新的版本 `import` 会提示未验证，需要 `--force`，结果请在报告里注明；
+- 验证过的小米版本：yupei `OS4.0.5.0.XPZCNXM`、`OS4.0.12.0.XPZCNXM`、`OS4.0.14.0.XPZCNXM`。更新的版本 `import` 会提示未验证，需要 `--force`，结果请在报告里注明；
   验证通过后由维护者加进 `tools/tb/xiaomi.py` 的 `VERIFIED` 和 `tools/tb/doctor.py` 的 `XIAOMI`。

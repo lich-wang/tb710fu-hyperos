@@ -31,7 +31,7 @@ from pathlib import Path
 from xml.dom import minidom
 
 from . import devicespecs, face, layout, micmute, miuicamera, miuiinput, miuiservices, penrate
-from .vendor import DISPLAYFEATURE_VERSION, PEN_FEATURES
+from .vendor import DISPLAYFEATURE_VERSIONS, PEN_FEATURES
 from .backup import file_sha256
 from .sources import WORK, SourceError
 
@@ -680,10 +680,10 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         changes['product'].append('device_features/yupei.xml：人脸解锁（' + disable_face_unlock(df) + '，#118）')
     # 144 Hz only with the displayfeature HAL that vendor installs for this same verified Xiaomi version: without it
     # the entry is offered but does nothing (package checks vendor really has the HAL from this package, #97)
-    fps144 = info['version'] == DISPLAYFEATURE_VERSION
+    fps144 = info['version'] in DISPLAYFEATURE_VERSIONS
     before, after = patch_device_features(df, fps144)
     changes['product'].append(f'device_features/yupei.xml：fpsList {before} → {after}（'
-                              + ('加 144，#97' if fps144 else f'不加 144：displayfeature HAL 只验证过 {DISPLAYFEATURE_VERSION}，#97')
+                              + ('加 144，#97' if fps144 else f'不加 144：displayfeature HAL 只验证过 {"、".join(DISPLAYFEATURE_VERSIONS)}，#97')
                               + '；去掉 90：屏幕 90 Hz 下感应不到笔，联想原厂也只给 60/120/144，#160）')
     for ov in OVERLAYS:
         src = os.path.join(WORK, 'overlay', ov)

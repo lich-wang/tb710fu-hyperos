@@ -242,7 +242,7 @@ def _stat(img, path):
         raise
 
 
-# Xiaomi displayfeature AIDL HAL from the yupei OS4.0.12.0 OTA (#97). Each entry is
+# Xiaomi displayfeature AIDL HAL from the yupei OS4.0.12.0 OTA, unchanged in 4.0.14 (#97). Each entry is
 # (source partition, source path, source sha256, installed path, installed sha256).
 # The installed hashes differ because DT_NEEDED/DT_SONAME "libc++.so" is rewritten to
 # "libcxx.so" (same length). yupei's libc++ is installed as /lib64/libcxx.so so the new
@@ -280,7 +280,8 @@ DISPLAYFEATURE_FILES = (
 )
 # The donor rc also starts /vendor/bin/displayfeature and chowns Xiaomi-only sysfs nodes.
 # Those files/nodes are not part of the Lenovo vendor, so only the AIDL HAL service is installed.
-DISPLAYFEATURE_VERSION = 'OS4.0.12.0.XPZCNXM'
+# Xiaomi versions whose vendor/odm carry exactly these files (same sha256: checked for 4.0.14 too, #205)
+DISPLAYFEATURE_VERSIONS = ('OS4.0.12.0.XPZCNXM', 'OS4.0.14.0.XPZCNXM')
 DISPLAYFEATURE_RC = (
     b'service vendor.displayfeatureaidl-hal /vendor/bin/hw/vendor.xiaomi.hardware.displayfeature_aidl-service\n'
     b'    class hal\n'
@@ -449,7 +450,7 @@ def overlay_xiaomi_displayfeature(img, xdir):
     """Install the yupei displayfeature AIDL HAL into the Lenovo vendor image (#97).
 
     Inputs are extracted from the imported yupei vendor/odm images and checked against the recorded hashes for
-    OS4.0.12.0.XPZCNXM. Every check (inputs, policy version and types, files and service not already there) runs
+    DISPLAYFEATURE_VERSIONS. Every check (inputs, policy version and types, files and service not already there) runs
     before the first change; anything unexpected skips the HAL with a reason instead of aborting the build.
     Write errors still abort.
     """
@@ -458,8 +459,8 @@ def overlay_xiaomi_displayfeature(img, xdir):
     source = os.path.realpath(xdir)
     info = json.load(open(os.path.join(xdir, 'xiaomi.json')))
     version = info.get('version')
-    if version != DISPLAYFEATURE_VERSION:
-        return {'skipped': f'小米版本 {version} 不是验证过的 {DISPLAYFEATURE_VERSION}', 'source': source}
+    if version not in DISPLAYFEATURE_VERSIONS:
+        return {'skipped': f'小米版本 {version} 不是验证过的 {"、".join(DISPLAYFEATURE_VERSIONS)}', 'source': source}
     imgs = {'vendor': os.path.join(xdir, 'vendor.img'), 'odm': os.path.join(xdir, 'odm.img')}
     for part, img_path in imgs.items():
         if not os.path.exists(img_path):

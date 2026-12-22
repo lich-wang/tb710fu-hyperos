@@ -30,6 +30,8 @@
 
 电脑：macOS、Linux；Windows 用下面的刷机工具包。
 
+**发版节奏**：刷机工具包每周发一版，每版都基于当时最新的小米平板 8（yupei）国行官方版本。小米发了新版，本项目会先适配、在参考平板上真机验证，再发版。所以请用 [Releases](https://github.com/lich-wang/tb710fu-hyperos/releases) 里最新的工具包，配合下面「下载」一节里推荐的小米版本。
+
 > **不想自己装环境**：用 Windows / macOS 刷机工具包（[Releases](https://github.com/lich-wang/tb710fu-hyperos/releases) 下载，说明见 [kit/README.md](kit/README.md)）。
 > 解压后双击启动脚本，文字界面里按菜单：环境检查自动下载全部依赖 → 自动下载小米官方包 → 备份 → 本机构建 → 进 9008 刷入
 > （安卓里打开 USB 调试即可自动进 9008）。真正干活的仍是本仓库的 `tools/tb710fu.py`，检查和确认步骤一样。
@@ -46,7 +48,7 @@
 | 功能 / 修复 | 说明 | PR |
 |---|---|---|
 | 锁 BL 启动小米框架 | 联想原厂内核 / vendor + 小米 yupei system / system_ext / product，testkey 重签，green、dm-verity 开 | #22 #23 #24 #25 |
-| 小米 OS4.0.12.0.XPZCNXM | 推荐底包（OS4.0.5.0 也支持） | #65 |
+| 小米 OS4.0.14.0.XPZCNXM | 推荐底包（OS4.0.12.0、OS4.0.5.0 也支持） | #65 #205 |
 | 刷新率 60 / 120 Hz | 恢复 `ro.vendor.fps.switch.default`，设置里可切换；90 Hz 照联想原厂不提供（屏幕 90 Hz 下感应不到笔） | #100 #160 |
 | 刷新率 144 Hz | `fpsList` 加 144 + 小米 displayfeature HAL（独立 SELinux 域） | #101 |
 | 自动亮度 | 从联想原厂 product 取亮度映射，缩放到 MIUI 1–4095，不再每秒只变 1 级 | #136 |
@@ -121,7 +123,8 @@ ABL（未解锁，信任 AOSP testkey）
 
 | 要下载的 | 什么时候要 | 地址 | 大小 / 校验 |
 |---|---|---|---|
-| 小米平板 8（yupei）官方全量 OTA **OS4.0.12.0.XPZCNXM**（推荐） | 必需 | `https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.12.0.XPZCNXM/yupei-ota_full-OS4.0.12.0.XPZCNXM-user-17.0-e8fb5f8e57.zip` | 10049353444 字节；md5 前 10 位 `e8fb5f8e57` |
+| 小米平板 8（yupei）官方全量 OTA **OS4.0.14.0.XPZCNXM**（推荐） | 必需 | `https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.14.0.XPZCNXM/yupei-ota_full-OS4.0.14.0.XPZCNXM-user-17.0-34a8920110.zip` | 10049411888 字节；md5 前 10 位 `34a8920110` |
+| 小米 yupei 官方全量 OTA OS4.0.12.0.XPZCNXM | 可选（旧版本） | `https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.12.0.XPZCNXM/yupei-ota_full-OS4.0.12.0.XPZCNXM-user-17.0-e8fb5f8e57.zip` | 10049353444 字节；md5 前 10 位 `e8fb5f8e57` |
 | 小米 yupei 官方全量 OTA OS4.0.5.0.XPZCNXM | 可选（旧版本） | `https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.5.0.XPZCNXM/yupei-ota_full-OS4.0.5.0.XPZCNXM-user-17.0-4fe489f542.zip` | 9922261403 字节；md5 前 10 位 `4fe489f542` |
 | 联想官方原厂 ZUXOS 1.5.04.495 线刷包 | 只有 `restore-stock`（刷回联想原厂）要 | `https://zsk-cdn.lenovows.com/%E7%9F%A5%E8%AF%86%E5%BA%93/Flash_tool_image/TB710_ZUXOS_1.5.04.495_Tool.7z` | 10156610508 字节；sha256 `d225179fd0f40094085e15402b686d7b2203e9d3ef793c5e264417af7e4e27ae`；**有解压密码，本仓库不提供** |
 

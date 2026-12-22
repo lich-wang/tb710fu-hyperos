@@ -24,7 +24,8 @@ import hashlib, os, re, shutil, subprocess, tempfile
 
 from .sources import SourceError
 
-VERSION = 'OS4.0.12.0.XPZCNXM'
+# Xiaomi versions whose odm carries exactly the files below (same sha256: checked for 4.0.14 too, #205)
+VERSIONS = ('OS4.0.12.0.XPZCNXM', 'OS4.0.14.0.XPZCNXM')
 ROOTFS = 'rootfs-26.04.02.tgz'
 # (yupei odm path, sha256, vendor path, mode, gid, label); scripts and the rc get /odm/ paths rewritten
 FILES = (
@@ -146,8 +147,8 @@ def prepare(xdir, xinfo, vendor_files):
     """Everything the port writes, or (None, reason). vendor_files: the Lenovo vendor's build.prop, policy,
     plat_pub_versioned, policy version, file and property contexts (bytes, by vendor path)."""
     from .vendor import SEPOLICY, PLAT_PUB, SEPOLICY_VERS, FILE_CONTEXTS as FC, PROPERTY_CONTEXTS as PC
-    if xinfo.get('version') != VERSION:
-        return None, f'小米版本 {xinfo.get("version")} 不是核对过的 {VERSION}'
+    if xinfo.get('version') not in VERSIONS:
+        return None, f'小米版本 {xinfo.get("version")} 不是核对过的 {"、".join(VERSIONS)}'
     imgs = {n: os.path.join(xdir, f'{n}.img') for n in ('vendor', 'odm', 'system', 'system_ext', 'product')}
     for n, p in imgs.items():
         if not os.path.isfile(p):
@@ -217,7 +218,7 @@ def prepare(xdir, xinfo, vendor_files):
             if n != 1:
                 return None, f'odm:{src} 里 libc++.so 依赖不是一个（{n}）'
         files.append((dest, data, mode, gid, f'u:object_r:{label}:s0'))
-    return {'version': vers, 'cil': lines, 'dropped': dropped, 'files': files, 'props': [f'{PROP[0]}={PROP[1]}'],
+    return {'xiaomi_version': xinfo['version'], 'version': vers, 'cil': lines, 'dropped': dropped, 'files': files, 'props': [f'{PROP[0]}={PROP[1]}'],
             'property_contexts': [l.decode() for l in xprops], 'file_contexts': list(FILE_CONTEXTS),
             'replaced_file_contexts': [l.decode() for l in shm]}, None
 
@@ -277,7 +278,7 @@ def apply(img, xdir):
         _mkdir(img, d, 'u:object_r:vendor_configs_file:s0')
     for dest, data, mode, gid, label in r['files']:
         add_file(img, dest, data, mode, 0, gid, label)
-    for path, lines in ((SEPOLICY, ['; Xiaomi PC engine (mslg) from yupei ' + VERSION + ' (TB710FU, tb710fu-hyperos #137)']
+    for path, lines in ((SEPOLICY, ['; Xiaomi PC engine (mslg) from yupei ' + r['xiaomi_version'] + ' (TB710FU, tb710fu-hyperos #137)']
                          + r['cil']), (FC, r['file_contexts']), (PC, r['property_contexts']),
                         ('/build.prop', r['props'])):
         original = read_regular(img, path)
@@ -287,7 +288,7 @@ def apply(img, xdir):
             original = b'\n'.join(l for l in original.split(b'\n') if l.strip() not in drop)
         replace_file(img, path, original + (b'' if original.endswith(b'\n') else b'\n')
                      + ''.join(f'{l}\n' for l in lines).encode())
-    return {'source': source, 'version': VERSION, 'sepolicy_version': r['version'],
+    return {'source': source, 'version': r['xiaomi_version'], 'sepolicy_version': r['version'],
             'files': [{'path': d, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'label': label}
                       for d, data, _, _, label in r['files']],
             'cil_lines': len(r['cil']), 'cil_dropped': r['dropped'], 'props': r['props'],

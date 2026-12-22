@@ -229,6 +229,15 @@
 - 一个 PR 只做一件事；合并用 `gh pr merge --squash --delete-branch`。
 - 克隆后执行一次 `git config core.hooksPath .githooks`，启用本地防误推钩子（拦截推送到 `main`/`master`）。
 
+### 发版：每周一版，基于最新的小米版本
+- 刷机工具包每周发一版（`v*.*.*` 标签，`kit-release` 工作流出 Release）。
+- 每版都基于当时**最新的小米平板 8（yupei）国行官方全量包**（`OS4.0.x.0.XPZCNXM`）。打标签前先查小米有没有发新版：查到了，就先适配，再在参考平板上真机验证，然后发版。
+- 适配新版本时要改这几处：
+  - `tools/tb/xiaomi.py` 的 `VERIFIED`：按 OTA 的指纹加，附文件名、大小；
+  - `tools/tb/doctor.py` 的 `XIAOMI`：放在列表最前面，作为推荐版本；
+  - README 和 `docs/testing.md` 的推荐底包、下载地址。
+- 有些补丁绑定了版本，每一处都要对新包重新核对：displayfeature HAL、小米 PC 引擎（`mslg.py`）、小米相机主 dex（`miuicamera.py`）、framework 的 smali 锚点。对不上的地方，要么改好，要么在发版说明里写明这一版跳过了什么。
+
 ### CodeRabbit 质量门禁
 - 分支保护要求：必需检查 `require-linked-issue` 和 `CodeRabbit` 通过、分支与 `main` 同步、所有讨论已解决；管理员同样受约束。
 - `.coderabbit.yaml` 开了阻塞模式（`request_changes_workflow: true`）：CodeRabbit 发现问题时给出 **Request changes**，

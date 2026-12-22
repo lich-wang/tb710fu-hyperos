@@ -21,7 +21,9 @@ REPO_SLUG = 'lich-wang/tb710fu-hyperos'
 # yupei full OTAs verified by this project, newest first: file name, size, md5 prefix (the 10 hex digits in its
 # name), address. One of them is enough; the newest is the one recommended.
 OTA_HOST = 'https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/'
-XIAOMI = [('yupei-ota_full-OS4.0.12.0.XPZCNXM-user-17.0-e8fb5f8e57.zip', 10049353444, 'e8fb5f8e57',
+XIAOMI = [('yupei-ota_full-OS4.0.14.0.XPZCNXM-user-17.0-34a8920110.zip', 10049411888, '34a8920110',
+           OTA_HOST + 'OS4.0.14.0.XPZCNXM/yupei-ota_full-OS4.0.14.0.XPZCNXM-user-17.0-34a8920110.zip'),
+          ('yupei-ota_full-OS4.0.12.0.XPZCNXM-user-17.0-e8fb5f8e57.zip', 10049353444, 'e8fb5f8e57',
            OTA_HOST + 'OS4.0.12.0.XPZCNXM/yupei-ota_full-OS4.0.12.0.XPZCNXM-user-17.0-e8fb5f8e57.zip'),
           ('yupei-ota_full-OS4.0.5.0.XPZCNXM-user-17.0-4fe489f542.zip', 9922261403, '4fe489f542',
            OTA_HOST + 'OS4.0.5.0.XPZCNXM/yupei-ota_full-OS4.0.5.0.XPZCNXM-user-17.0-4fe489f542.zip')]
