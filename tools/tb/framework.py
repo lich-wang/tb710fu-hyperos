@@ -706,7 +706,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     cam = os.path.join(cam_dir, 'MiuiCamera.apk')
     if not os.path.isfile(cam):
         raise SourceError('product 里没有 priv-app/MiuiCamera/MiuiCamera.apk：这个小米版本没核对过')
-    print('  小米相机前摄修复（apktool 解包 → 补角色表、去 persist 自检 → 重新打包签名）…', flush=True)
+    print('  小米相机修复（apktool 解包 → 补角色表、微距入口、去 persist 自检 → 重新打包签名）…', flush=True)
     patched = cam + '.tb710fu'
     where = miuicamera.build(cam, patched, os.path.join(out, 'miuicamera'))
     os.replace(patched, cam)                      # same path: keeps the official uid/gid/mode/SELinux label
@@ -718,6 +718,9 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
                               f'（{where["lut_check"]}），测试密钥重签，去掉旧的 oat/')
     still_status = '已应用' if where['lenovo_stills'] else '跳过（主 dex 未验证，见 #88）'
     changes['product'].append(f'priv-app/MiuiCamera：全尺寸拍照和单摄人像修复{still_status}')
+    macro_status = (f'已应用（角色 22 → 无角色的后置摄像头，{where["macro_feature"]} 打开微距开关）'
+                    if where['macro_feature'] else '跳过（主 dex 未验证）')
+    changes['product'].append(f'priv-app/MiuiCamera：后置微距入口{macro_status}（#169）')
     # The system updater downloads and installs Xiaomi Pad 8 (yupei) OTAs: SM8750 firmware and vendor, never meant
     # for this tablet. Upgrades go through this project (flash --stage upgrade) instead (#49).
     upd = os.path.join(P.root, 'app', 'Updater')

@@ -14,6 +14,17 @@ obfuscated class names, and refused when an anchor is missing or ambiguous:
   2. MIVILutSaver.testPermission(): its write test into Xiaomi's persist layout always fails on the Lenovo persist
      (which must not be written) and shows "权限受限，请联系研发". The single call is replaced by "true".
 
+The rear macro camera (#169): camera 2 (kc_gc02m1, 2 MP fixed focus) gets no role either, and Xiaomi Camera shows
+its "微距模式" switch only when the device feature class says so. Two more edits:
+
+  3. role table: after the roles above, a call to a small added class (tb710fu.MiuiCameraRoles) that maps the
+     standalone macro role (22) to the camera left without a role (role -1, camera 2 on TB710FU) when the HAL
+     publishes no role 22. With the switch on, the existing "not support aux camera" path then opens role 22.
+  4. feature class of this device (com.mi.device.Yupei, the class name is obfuscated: found by decoding it) gets
+     y3() = true ("isSupportProSAT" in the app's own annotations), the flag that shows the macro switch (photo,
+     video and the other modes the app allows) and stops 22 being treated as a Xiaomi-only id. Like the still-photo
+     patch it depends on obfuscated names, so it is applied only to the verified 6.6.000820.0 primary dex.
+
 Unlike the front-camera edits, the still-photo patch uses obfuscated class names and the register
 allocation of 6.6.000820.0. It is applied only when the primary dex SHA-256 matches that version.
 On TB710FU it selects single-camera portrait and disables both unsupported Xiaomi still pipelines:
@@ -37,6 +48,47 @@ KEY_DIR = os.path.join(TOOLS, 'apksign')
 # sensor), which the generated code relies on (it puts the same register as key and value).
 ROLES = (1, 0)
 MARK = '# tb710fu (#48)'
+# role 22 = standalone macro (the app's getStandaloneMacroCameraId reads 22, then 24); see MACRO_HELPER_SMALI
+MACRO_ROLE = 22
+MACRO_HELPER = 'Ltb710fu/MiuiCameraRoles;'
+MACRO_HELPER_CALL = f'invoke-static {{%s}}, {MACRO_HELPER}->macro(Landroid/util/SparseIntArray;)V'
+MACRO_HELPER_SMALI = f'''.class public final {MACRO_HELPER}
+.super Ljava/lang/Object;
+.source "tb710fu"
+
+# tb710fu (#169): the Lenovo HAL publishes no Xiaomi role tags, so the rear macro camera (camera 2) lands on role -1
+# (the role adapter puts "role -> camera" for every camera, -1 when the camera has no role). Map the macro role to it
+# unless the HAL gave role {MACRO_ROLE} itself, and only when that camera is not already the main (0) or front (1) one.
+.method public static macro(Landroid/util/SparseIntArray;)V
+    .locals 3
+
+    const/16 v0, {MACRO_ROLE:#x}
+    invoke-virtual {{p0, v0}}, Landroid/util/SparseIntArray;->indexOfKey(I)I
+    move-result v1
+    if-gez v1, :done
+
+    const/4 v1, -0x1
+    const/4 v2, -0x2
+    invoke-virtual {{p0, v1, v2}}, Landroid/util/SparseIntArray;->get(II)I
+    move-result v1
+    if-ltz v1, :done
+
+    const/4 v2, 0x0
+    invoke-virtual {{p0, v2, v1}}, Landroid/util/SparseIntArray;->get(II)I
+    move-result v2
+    if-eq v2, v1, :done
+
+    const/4 v2, 0x1
+    invoke-virtual {{p0, v2, v1}}, Landroid/util/SparseIntArray;->get(II)I
+    move-result v2
+    if-eq v2, v1, :done
+
+    invoke-virtual {{p0, v0, v1}}, Landroid/util/SparseIntArray;->put(II)V
+
+    :done
+    return-void
+.end method
+'''
 
 
 def _methods(text):
@@ -61,6 +113,8 @@ def patch_role_table(text):
     ... .end method'''
     >>> out = patch_role_table(src)
     >>> '.locals 14' in out and 'indexOfKey' in out and out.index('indexOfKey') < out.index('monitor-exit p0')
+    True
+    >>> out.index('const/4 v13, 0x0') < out.index('MiuiCameraRoles;->macro') < out.index('monitor-exit p0')
     True
     >>> patch_role_table(out) == out       # already patched: unchanged
     True
@@ -112,6 +166,7 @@ def patch_role_table(text):
                  f'{ind}const/4 {b}, {role:#x}',
                  f'{ind}invoke-virtual {{{a}, {b}, {b}}}, Landroid/util/SparseIntArray;->put(II)V',
                  f'{ind}{done}']
+    code += [f'{ind}# tb710fu (#169): the rear macro camera', f'{ind}' + MACRO_HELPER_CALL % a]
     body = body[:at] + '\n'.join(code) + '\n' + body[at:]
     body = body[:loc.start()] + f'{ind}.locals {nloc + 2}' + body[loc.end():]
     return text[:s] + body + text[e:]
@@ -211,7 +266,75 @@ def patch_tree(decoded):
     for key, what in (('role', '角色表'), ('lut', 'MIVILutSaver.testPermission()')):
         if len(found[key]) != 1:
             raise SourceError(f'小米相机：{what} 应在 1 个文件里，找到 {len(found[key])} 个：这个版本没核对过，不打补丁')
+    # the helper the role table now calls goes into the same dex (only that dex changes)
+    root = found['role'][0].split(os.sep, 1)[0]
+    helper = os.path.join(decoded, root, *MACRO_HELPER[1:-1].split('/')) + '.smali'
+    if glob.glob(os.path.join(decoded, 'smali*', *MACRO_HELPER[1:-1].split('/')) + '.smali'):
+        raise SourceError(f'小米相机里已经有 {MACRO_HELPER}：不打补丁')
+    os.makedirs(os.path.dirname(helper), exist_ok=True)
+    with open(helper, 'w', encoding='utf-8') as f:
+        f.write(MACRO_HELPER_SMALI)
     return found['role'][0], found['lut'][0]
+
+
+def _deobfuscated(name):
+    """The device feature classes are named com.mi.device.* with every character XORed with one key."""
+    k = ord(name[0]) ^ ord('c')
+    return ''.join(chr(ord(c) ^ k) for c in name)
+
+
+# The feature class Xiaomi Camera loads for this ROM (ro.product.device = yupei), its base class, and the base
+# class's y3() body ("isSupportProSAT": true only for the Redmi K series), as decoded from 6.6.000820.0.
+MACRO_DEVICE = 'com/mi/device/Yupei'
+MACRO_BASE = 'com/mi/device/common/Common'
+MACRO_BASE_Y3 = 'com/mi/device/redmi/CommonKseries'
+
+
+def patch_macro_feature(decoded):
+    """Give the yupei feature class y3() = true; returns the patched smali path (relative). Verified version only."""
+    classes = {}
+    for path in glob.glob(os.path.join(decoded, 'smali*', '*.smali')):
+        name = os.path.basename(path)[:-len('.smali')]
+        if name and ord(name[0]) > 0x7f:
+            plain = _deobfuscated(name).replace('.', '/')
+            if plain in (MACRO_DEVICE, MACRO_BASE, MACRO_BASE_Y3):
+                if plain in classes:
+                    raise SourceError(f'小米相机：{plain} 有两个类：这个版本没核对过')
+                classes[plain] = (name, path)
+    if len(classes) != 3:
+        raise SourceError(f'小米相机：微距要用的设备特性类不全（找到 {sorted(classes)}）：这个版本没核对过')
+    base_text = open(classes[MACRO_BASE][1], encoding='utf-8').read()
+    want = f'.method public y3()Z\n    .locals 0\n\n    instance-of p0, p0, L{classes[MACRO_BASE_Y3][0]};\n\n    return p0\n.end method'
+    if base_text.count(want) != 1:
+        raise SourceError('小米相机：设备特性基类的 y3() 与已验证版本不符：不打补丁')
+    name, path = classes[MACRO_DEVICE]
+    text = open(path, encoding='utf-8').read()
+    _require_ancestor(decoded, name, classes[MACRO_BASE][0])
+    if re.search(r'^\.method .* y3\(\)Z', text, re.M):
+        raise SourceError('小米相机：yupei 设备特性类已经有 y3()：这个版本没核对过，不打补丁')
+    text = text.rstrip('\n') + ('\n\n# tb710fu (#169): show the macro switch (the rear macro camera, see MiuiCameraRoles)\n'
+                                '.method public final y3()Z\n    .locals 1\n\n    const/4 v0, 0x1\n\n    return v0\n.end method\n')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+    return os.path.relpath(path, decoded)
+
+
+def _require_ancestor(decoded, name, base):
+    """Raise unless `base` is a superclass of `name` (both top-level classes of the decoded tree)."""
+    def sup(n):
+        hits = glob.glob(os.path.join(decoded, 'smali*', *n.split('/')) + '.smali')
+        if len(hits) != 1:
+            return None
+        m = re.search(r'^\.super L([^;]+);', open(hits[0], encoding='utf-8').read(), re.M)
+        return m and m.group(1)
+    n = sup(name)
+    for _ in range(8):
+        if n is None:
+            break
+        if n == base:
+            return
+        n = sup(n)
+    raise SourceError('小米相机：yupei 设备特性类不是从 Common 派生的：这个版本没核对过')
 
 
 # ---------------------------------------------------------------- build
@@ -379,7 +502,7 @@ def _build(t, apk, out_apk, work):
         lenovo_stills = primary_dex_sha256 == STILL_DEX_SHA256
         if not lenovo_stills:
             print(f'  ⚠ 小米相机主 dex 与已验证的 6.6.000820.0 不匹配（SHA-256 {primary_dex_sha256}），'
-                  '跳过全尺寸拍照和单摄人像修复，见 #88', flush=True)
+                  '跳过全尺寸拍照、单摄人像修复（#88）和微距入口（#169）', flush=True)
         # a dex-only copy for apktool (the manifest so apktool accepts it, no resources)
         dex_apk = os.path.join(work, 'dex-only.apk')
         with zipfile.ZipFile(dex_apk, 'w', zipfile.ZIP_DEFLATED) as d:
@@ -388,13 +511,15 @@ def _build(t, apk, out_apk, work):
     dec = os.path.join(work, 'decoded')
     run([t['apktool'], 'd', '-r', '-f', '-o', dec, dex_apk], 'apktool 解包小米相机的 dex')
     role, lut = patch_tree(dec)
+    macro = None
     if lenovo_stills:
         patch_still_paths(dec)
+        macro = patch_macro_feature(dec)
     rebuilt = os.path.join(work, 'rebuilt.apk')
     run([t['apktool'], 'b', '-o', rebuilt, dec], 'apktool 重新打包小米相机的 dex')
     patched = {_dex_of(role), _dex_of(lut)}
     if lenovo_stills:
-        patched.add('classes.dex')
+        patched.update({'classes.dex', _dex_of(macro)})
     with zipfile.ZipFile(rebuilt) as r:
         new_dex = {n: r.read(n) for n in patched}
     unsigned = os.path.join(work, 'unsigned.apk')
@@ -420,7 +545,7 @@ def _build(t, apk, out_apk, work):
         if set(changed) != patched:
             raise SourceError(f'小米相机：内容变了的条目是 {changed}，应只有 {sorted(patched)}：不打补丁')
     shutil.copyfile(signed, out_apk)
-    return {'role_table': role, 'lut_check': lut, 'lenovo_stills': lenovo_stills,
+    return {'role_table': role, 'lut_check': lut, 'lenovo_stills': lenovo_stills, 'macro_feature': macro,
             'primary_dex_sha256': primary_dex_sha256, 'dex': sorted(patched), 'tools': versions(t)}
 
 

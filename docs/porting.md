@@ -247,6 +247,15 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       `CONTROL_DEVICE_STATE` 没给（小米原来的签名也拿不到），小米自己的图库、安全中心、省电、媒体资产等权限都在。
       代价：签名变了，应用商店推送的小米相机更新会因签名不符装不上——相机要随本项目的刷机包升级（#50）。
       思路来自旧移植包的 `tb710fu_camfix_v1` 模块（它改的是另一个版本的 APK，这里不带它）。
+    - **小米相机后置微距（#169）**：第二颗后摄是摄像头 2（kc_gc02m1，2MP 定焦微距），HAL 正常（Open Camera 等第三方相机按 AOSP 规则看不到，
+      `vendor.camera.aux.packagelist` 是联想的名单）。小米相机能列出 0/1/2，但摄像头 2 同样没有角色（-1），微距开关也不显示。
+      微距的路线小米相机本来就有：开关打开时，“不支持辅助摄像头”那条路按 `isSupportMacroMode` 打开独立微距角色 22（平板设备类的 `r6()` 已经为真）。
+      补两处：③ 角色表补完 0/1 后调用新加的 `tb710fu.MiuiCameraRoles.macro()`：HAL 没发布角色 22 时，把它指向没有角色的那颗摄像头
+      （不是主摄、前摄那颗；放进角色表所在的 dex，不增加该方法的寄存器）；④ 小米相机按 `ro.product.device` 反射加载的设备特性类
+      `com.mi.device.Yupei`（类名混淆，按“每个字符异或同一个值”解出来定位）加 `y3()` = true（应用自己的注解叫 `isSupportProSAT`，
+      基类里只有红米 K 系列为真；它控制微距开关在拍照、录像等模式里显示）。④ 依赖混淆名，和 #88 一样只对已核对的 6.6.000820.0 主 dex 打，
+      否则跳过（`framework.json` 的 `miuicamera.macro_feature` 为 null）。真机（2026-12-22）：拍照、录像顶部菜单都有“微距模式”，
+      打开即切到摄像头 2（拍照 1600×1200、录像 1280×720），关掉回主摄，前后摄切换正常。小米相机的变焦条仍只有 1X / 前摄（`f3/l` 写死），微距只从菜单进。
     - **去掉系统自带更新 `app/Updater`（#49）**：它把平板当成小米平板 8（yupei），会下载 yupei 的官方 OTA（带 SM8750 的底层固件和 vendor），
       在这台平板上要么校验失败，要么把不匹配的固件写进另一个槽。升级改走本项目。`system_ext/bin/miupdater`（只在
       `persist.sys.cota.partition` 被设置时，往 `opcust` / `opconfig` / `md1img_a` 写运营商定制包）没去掉：这几个分区 TB710FU 上都没有。
