@@ -18,6 +18,10 @@ Stages (manifest.json "plan"):
                slot: the tablet's own, with only those hashtree descriptors replaced, re-signed with its own key.
                Nothing else of the boot chain is written, so the menu, Freedom and its chain keys stay.
                first / after-setup refuse while Freedom is installed.
+  adopt        writes nothing: a tablet this project flashed from another computer or work folder (no record here) is
+               checked read-only (pinned ABL, test-key-signed vbmeta / vbmeta_system shaped like the package's, the
+               system partition against vbmeta_system's dm-verity root, a verified Xiaomi version in its build.prop)
+               and recorded as after-setup, so upgrade can follow (#201).
 restore        boot chain of the current slot (with recovery and abl) + super from the device's own full backup.
 
 What is never done: writing the GPT, the other slot, firmware below the boot chain (abl only as above), or any
@@ -26,7 +30,7 @@ overlap a unique-data partition (persist, modemst1/2, fsg, fsc, devinfo, frp, ke
 uefivarstore, cdt, ddr, proinfo, lenovolock). Every write is read back; a mismatch stops at once and leaves the
 tablet in 9008 (no reset). The partition table is compared again after the writes.
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile, time
 
 from . import abl as abl_mod, avb, backup as backup_mod, check, layout
 from .sources import WORK, SourceError
@@ -448,7 +452,7 @@ def upgrade_plan(src, pkg, m, slot, rec):
     """
     if rec.get('stage') not in ('after-setup', 'upgrade'):
         raise SourceError('这台电脑上没有这台平板两阶段都刷完（after-setup）的记录：upgrade 只用于已经用本项目刷好的平板。'
-                          '没刷过就按 flash --stage first / after-setup 刷')
+                          '没刷过就按 flash --stage first / after-setup 刷；是在别的电脑或工作区刷好的，先 flash --stage adopt 认领')
     old, base, pending = rec.get('version'), rec.get('fp'), rec.get('pending')
     if not base or not old:
         # a record from before these fields: take them from the package it names
@@ -535,12 +539,14 @@ def refuse_with_freedom(src, what):
 
 
 def run(src, pkg, stage, backup_dir=None, dry_run=False, assume_yes=False, variant=None):
-    """Flash stage `first`, `after-setup`, `upgrade` or `system` of package directory pkg. Returns True when the
-    tablet may reset."""
+    """Flash stage `first`, `after-setup`, `upgrade` or `system` of package directory pkg (`adopt` writes only the
+    record). Returns True when the tablet may reset."""
     if stage == 'system':
         return run_system(src, pkg, backup_dir, dry_run, assume_yes, variant)
     if variant is not None:
         raise SourceError('--variant 只用于 --stage system（其它阶段按阶段本身决定带不带查找设备）')
+    if stage == 'adopt':
+        return adopt(src, pkg, backup_dir, dry_run, assume_yes)
     refuse_with_freedom(src, f'flash --stage {stage} ')
     m = load_package(pkg)
     dev = m['device']
@@ -652,6 +658,206 @@ def run(src, pkg, stage, backup_dir=None, dry_run=False, assume_yes=False, varia
     print('\n✅ 写入完成，全部读回一致，分区表和属性没变')
     if stage == 'first':
         print('开机后过开机向导：不要登录小米账号、不要开“查找设备”。向导完成后再进 9008 跑 flash --stage after-setup')
+    return True
+
+
+# ---------------------------------------------------------------- adopt
+
+HASHTREE = struct.Struct('>LQQQLLLQQ32sLLLL')     # AVB hashtree descriptor body before its 60 reserved bytes
+
+
+def hashtree_fields(raw):
+    """Partition name, image size, block sizes, algorithm, salt and root digest of a raw hashtree descriptor."""
+    if len(raw) < 16 + HASHTREE.size + 60:
+        raise SourceError('hashtree 描述符不完整')
+    (_, size, _, _, dbs, hbs, _, _, _, alg, nlen, slen, rlen, _) = HASHTREE.unpack_from(raw, 16)
+    p = 16 + HASHTREE.size + 60
+    if p + nlen + slen + rlen > len(raw):
+        raise SourceError('hashtree 描述符损坏')
+    return {'name': raw[p:p + nlen].decode(errors='replace'), 'image_size': size, 'data_block': dbs,
+            'hash_block': hbs, 'alg': alg.split(b'\0')[0].decode(errors='replace'),
+            'salt': raw[p + nlen:p + nlen + slen], 'root': raw[p + nlen + slen:p + nlen + slen + rlen]}
+
+
+def hashtree_root(path, d):
+    """dm-verity root digest of the first d['image_size'] bytes of a file, computed the way avbtool does (sha256:
+    no digest padding; every level padded with zeros to whole hash blocks; the root hashes the last one-block level)."""
+    size, dbs, hbs, salt = d['image_size'], d['data_block'], d['hash_block'], d['salt']
+    if d['alg'] != 'sha256' or dbs < 512 or hbs < 512 or size <= 0 or size % dbs:
+        raise SourceError(f'hashtree 描述符的参数不认识（{d["alg"]}，块 {dbs}/{hbs}，大小 {size}）')
+
+    def h(b):
+        x = hashlib.sha256(salt)
+        x.update(b)
+        return x.digest()
+    level = bytearray()
+    with open(path, 'rb') as f:
+        for _ in range(size // dbs):
+            b = f.read(dbs)
+            if len(b) != dbs:
+                raise SourceError('读到的分区比 hashtree 描述符记录的短')
+            level += h(b)
+    while True:
+        level += b'\0' * (-len(level) % hbs)
+        if len(level) == hbs:
+            return h(bytes(level))
+        level = bytearray(b''.join(h(level[i:i + hbs]) for i in range(0, len(level), hbs)))
+
+
+def verified_version(build_prop):
+    """The Xiaomi version (OS4.x.y.z.REGION) of a system build.prop, only when its build is one this project has
+    verified (xiaomi.VERIFIED, keyed by the OTA's fingerprint: the system image carries the same build id and
+    incremental under its own missi name). None otherwise."""
+    from . import xiaomi
+    props = dict(re.findall(r'^([\w.]+)=(.*)$', build_prop, re.M))
+    fp = props.get('ro.system.build.fingerprint') or props.get('ro.build.fingerprint') or ''
+    tail = fp.split('/', 3)[3:]
+    hits = {v['version'] for k, v in xiaomi.VERIFIED.items() if tail and k.split('/', 3)[3:] == tail}
+    return hits.pop() if len(hits) == 1 else None
+
+
+def erofs_file(img, path):
+    exe = shutil.which('dump.erofs')
+    if not exe:
+        raise SourceError('没有 dump.erofs（erofs-utils 1.8 或更新）：先按 doctor 的提示装好')
+    p = subprocess.run([exe, '--cat', f'--path={path}', img], capture_output=True)
+    if p.returncode:
+        raise SourceError(f'dump.erofs 读不出 {path}：{p.stderr.decode(errors="replace").strip()[-300:]}')
+    return p.stdout
+
+
+def signed_by(blob, key_name, what):
+    """The vbmeta blob embeds AOSP `key_name` and its signature verifies with it."""
+    v = avb.parse_vbmeta(blob)
+    if (v['key'] or {}).get('name') != key_name:
+        raise SourceError(f'平板上的 {what} 不是用 AOSP {key_name} 签的（{avb.key_str(v["key"])}）：不是本项目刷的启动链')
+    with tempfile.TemporaryDirectory() as t:
+        p = os.path.join(t, 'vbmeta.img')
+        with open(p, 'wb') as f:
+            f.write(blob)
+        try:
+            verify_signature(p)
+        except SourceError:
+            raise SourceError(f'平板上 {what} 的签名验证不过（内容被改过或损坏）：不认领')
+    return v
+
+
+def adopt(src, pkg, backup_dir=None, dry_run=False, assume_yes=False):
+    """Read only: take over a tablet this project flashed from another computer or work folder (no record here),
+    recording it as fully flashed (after-setup) so that `upgrade` can follow. Nothing is written to the tablet.
+
+    Accepted only when the tablet runs this project's chain: the pinned ABL where the package replaces it, a vbmeta
+    signed with the AOSP 4096 test key that chains the same partitions with the same keys and covers the same ones as
+    the package's, a vbmeta_system signed with the 2048 test key covering the same partitions, and a system whose
+    dm-verity root matches that vbmeta_system and whose build is a verified Xiaomi version. The record's fingerprint
+    is what the tablet has now, exactly what `upgrade` compares."""
+    found = freedom_present(src.parts)
+    if found:
+        raise SourceError(f'平板上装了 ArmadaOS Freedom（分区表里有 {"、".join(found)}）：它的安装器重签了启动链，'
+                          '认领核对不了；装了 Freedom 的平板暂不支持认领')
+    m = load_package(pkg)
+    dev = m['device']
+    slot, serial = dev['slot'], dev.get('chip_serial')
+    precheck(src, serial, slot)
+    bdir, _ = device_backup(serial, table_of(src.parts), backup_dir)
+    print(f'备份：{bdir}（已核对）')
+    rec = read_record(serial)
+    if rec.get('stage') in ('after-setup', 'upgrade'):
+        raise SourceError('这台电脑上已经有这台平板两阶段刷完的记录，不用认领：直接 flash --stage upgrade')
+    if rec.get('stage') == 'first':
+        raise SourceError('这台电脑上有这台平板第一阶段的记录：开机向导完成后用 flash --stage after-setup，不用认领')
+    print('\n==== 认领：核对平板上跑的是不是本项目刷的系统（只读）====')
+    abl_part = f'abl{slot}'
+    if dev.get('abl'):
+        cur = hashlib.sha256(src.read_range(abl_part, 0, abl_mod.PINNED['bytes'])).hexdigest()
+        if cur != abl_mod.PINNED['sha256']:
+            raise SourceError(f'平板上的 {abl_part} 不是第一阶段写的 {abl_mod.PINNED["source"]}：不是本项目刷的，不认领')
+        print(f'  {abl_part}：{abl_mod.PINNED["source"]} ✓')
+
+    with open(os.path.join(pkg, 'vbmeta.img'), 'rb') as f:
+        pv = avb.parse_vbmeta(avb.find_vbmeta(f.read()))
+    top = check.partition_vbmeta(src, f'vbmeta{slot}')
+    if top is None:
+        raise SourceError(f'读不到平板上的 vbmeta{slot}')
+    tv = signed_by(top, 'testkey_rsa4096', f'vbmeta{slot}')
+
+    def chains(v):
+        return sorted((c['partition'], c['rollback_location'], (c['key'] or {}).get('sha1')) for c in v['chains'])
+    if chains(tv) != chains(pv) or sorted(tv['hashed']) != sorted(pv['hashed']):
+        raise SourceError(f'平板上 vbmeta{slot} 链接 / 覆盖的分区和本项目的刷机包不一样：不是本项目这条链刷的，不认领')
+    print(f'  vbmeta{slot}：AOSP testkey_rsa4096 签名有效，链接和覆盖的分区与刷机包一致 ✓')
+
+    vs_name = m['plan']['after_setup'][f'vbmeta_system{slot}']
+    vs_info = m['files'][vs_name]
+    with open(os.path.join(pkg, vs_name), 'rb') as f:
+        pvs = avb.parse_vbmeta(avb.find_vbmeta(f.read()))
+    vs_blob = check.partition_vbmeta(src, f'vbmeta_system{slot}')
+    if vs_blob is None:
+        raise SourceError(f'读不到平板上的 vbmeta_system{slot}')
+    tvs = signed_by(vs_blob, 'testkey_rsa2048', f'vbmeta_system{slot}')
+    if sorted(tvs['hashed']) != sorted(pvs['hashed']):
+        raise SourceError(f'平板上 vbmeta_system{slot} 覆盖的分区 {sorted(tvs["hashed"])} 和刷机包的 '
+                          f'{sorted(pvs["hashed"])} 不一样：不认领')
+    print(f'  vbmeta_system{slot}：AOSP testkey_rsa2048 签名有效，覆盖的分区与刷机包一致 ✓')
+
+    trees = [hashtree_fields(raw) for tag, name, raw in avb.descriptor_list(vs_blob) if tag == 1 and name == 'system']
+    if len(trees) != 1:
+        raise SourceError(f'平板 vbmeta_system{slot} 里 system 的 hashtree 描述符有 {len(trees)} 个（应为 1）')
+    tree = trees[0]
+    idx = layout.lp_slot_index(slot)
+    head = src.read_range('super', 0, layout.LP_HEAD_BYTES)
+    need = layout.lp_bytes_needed(head, idx)
+    if need > len(head):
+        head = src.read_range('super', 0, need)
+    try:
+        ext = layout.parse_lp(head, idx).get(f'system{slot}') or []
+    except ValueError as e:
+        raise SourceError(f'平板 super 的分区表读不懂：{e}')
+    if sum(n for _, n in ext) < tree['image_size']:
+        raise SourceError(f'平板 super 里的 system{slot} 比 vbmeta_system 记录的 {tree["image_size"]} 字节小')
+    check_space(tree['image_size'])
+    with tempfile.TemporaryDirectory(dir=WORK) as t:
+        img = os.path.join(t, 'system.img')
+        print(f'  读 system{slot}（{tree["image_size"] / 2**20:.0f} MiB），按 vbmeta_system 重算 dm-verity 根哈希 …',
+              flush=True)
+        with open(img, 'wb') as out:
+            left = tree['image_size']
+            for i, (off, n) in enumerate(ext):
+                if not left:
+                    break
+                n = min(n, -(-left // layout.SECTOR) * layout.SECTOR)
+                part = os.path.join(t, f'ext{i}.bin')
+                src.read_range_to_file('super', off, n, part)
+                with open(part, 'rb') as f:
+                    shutil.copyfileobj(f, out, CHUNK)
+                os.remove(part)
+                left = max(0, left - n)
+        if hashtree_root(img, tree) != tree['root']:
+            raise SourceError(f'平板上 system{slot} 的内容和 vbmeta_system 的 hashtree 对不上：不认领')
+        print(f'  system{slot}：dm-verity 根哈希一致 ✓')
+        with open(img, 'rb') as f:
+            fs, _ = layout.fs_type(f.read(4096))
+        if fs != 'erofs':
+            raise SourceError(f'平板上 system{slot} 不是 EROFS（{fs}）：不是本项目刷的，不认领')
+        prop = erofs_file(img, '/system/build.prop').decode(errors='replace')
+    version = verified_version(prop)
+    if not version:
+        raise SourceError('平板上 system 的小米版本不在本项目验证过的列表里（tools/tb/xiaomi.py VERIFIED）：不认领')
+    print(f'  小米版本：{version}（已验证）✓')
+    fp = {'vbmeta_system': hashlib.sha256(src.read_range(f'vbmeta_system{slot}', 0, vs_info['bytes'])).hexdigest(),
+          'vbmeta_system_bytes': vs_info['bytes'],
+          'super_head': hashlib.sha256(src.read_range('super', 0, HEAD)).hexdigest()}
+    print(f'\n平板 {short_serial(serial)}：本项目刷的 {version}。认领后记为两阶段刷完（after-setup），'
+          f'之后用 flash --stage upgrade 升级（不清数据）。平板上什么都不写。')
+    if dry_run:
+        print('\n--dry-run：核对都通过，没有写记录')
+        return False
+    confirm('\n认领会把平板记成开机向导已经完成（之后的 upgrade 写带查找设备的 super）。向导已经完成了吗？',
+            'setup-done', assume_yes)
+    confirm('\n确认认领这台平板？', 'adopt', assume_yes)
+    write_record(serial, {'stage': 'after-setup', 'adopted': True, 'version': version, 'fp': fp,
+                          'finished': time.strftime('%Y-%m-%dT%H:%M:%S%z')})
+    print(f'\n✅ 已认领：记录在 {state_path(serial)}。下一步：重新进 9008，flash --stage upgrade --dry-run')
     return True
 
 
