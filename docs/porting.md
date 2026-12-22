@@ -250,6 +250,17 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     - **去掉系统自带更新 `app/Updater`（#49）**：它把平板当成小米平板 8（yupei），会下载 yupei 的官方 OTA（带 SM8750 的底层固件和 vendor），
       在这台平板上要么校验失败，要么把不匹配的固件写进另一个槽。升级改走本项目。`system_ext/bin/miupdater`（只在
       `persist.sys.cota.partition` 被设置时，往 `opcust` / `opconfig` / `md1img_a` 写运营商定制包）没去掉：这几个分区 TB710FU 上都没有。
+    - **设置“我的设备”显示联想的规格（#192）**：处理器、电池、后摄、屏幕尺寸、分辨率这几张卡片来自小米服务器
+      （`port.sec.miui.com` 的 `/myDevClound/devInfoNew` 给 `BasicItems`，`/myDevClound/allparamInfo` 给前后摄像素），按系统里小米平板 8 的身份查，
+      所以显示的是小米平板 8 的规格；内存由设置自己读。设置不自己联网，而是绑定 `system/priv-app/HTMLViewer` 的 `MiuiDeviceInfoService`
+      （请求类型 0、1），由它的 `HttpUtils` 在 AsyncTask 里发请求、把响应原样交回；设置缓存 8 小时（或换语言）后再问。
+      `framework` 给 HTMLViewer 的 dex 打补丁（`tools/tb/devicespecs.py`）：`HttpUtils$HttpAsynctask.doInBackground` 先问新加的
+      `TbDeviceSpecs`，只对这两个路径返回联想规格的 JSON（和服务器同样的格式；系统语言是中文时中文，否则英文），其它请求照旧联网，
+      结果仍从主线程的 `onPostExecute` 交回。HTMLViewer 原来就不是平台签名、没有 `sharedUserId`，和小米相机一样用 AOSP 测试密钥重签、
+      去掉 `oat/`；设置调用它要的 `BIND_DEVICE_INFO_SERVICE` 是 signature|privileged，设置作为 priv-app 照样拿到。升级上来的平板，
+      旧的小米规格缓存最多 8 小时后换成联想的。机型名 `ro.product.product.marketname` 换成联想 vendor 里的
+      `ro.vendor.config.lgsi.market_name`（联想小新平板Pro GT），品牌、型号、设备名等身份仍是小米平板 8（小米账号、云服务按它们认设备）；
+      “我的设备”里用户改过的设备名（`persist.sys.device_name`）不动。
   - 不再需要 `sepolicy_compat.cil`，以及 lwky 的分辨率、窗口规则、智能充电、机型伪装。
   - OS4.0.12.0（2026-11-03，和 4.0.5.0 同一个 Android 基线 `CP2A.260605.016`，只换了小米自己的增量）：`framework` 不用改代码。
     小米相机的混淆类名变了（角色表 `r6.1/e` → `s6.1/d`，persist 自检 `E1/Y0` → `F1/R0`），按日志字符串 / 未混淆类名定位仍各找到唯一一处；

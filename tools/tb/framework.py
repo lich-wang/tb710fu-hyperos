@@ -5,14 +5,16 @@ Every change and its reason is listed in docs/porting.md ("框架侧"). In short
               product/pangu/system and mi_ext's system permission file moved in (Xiaomi's vendor overlays them at
               boot, the Lenovo vendor does not); Lenovo Tab Pen Plus and magnetic cover (hall_irq) key layouts
               (double tap to wake goes through the vendor touchstub, #119); services.jar patched: the refresh rate is
-              capped to a rate the Lenovo panel can sense the pen at while the pen is in use (tb/penrate.py, #160)
+              capped to a rate the Lenovo panel can sense the pen at while the pen is in use (tb/penrate.py, #160);
+              priv-app/HTMLViewer patched and re-signed: Settings' "My device" shows the Lenovo specifications
+              instead of the ones Xiaomi's server has for Xiaomi Pad 8 (tb/devicespecs.py, #192)
   system_ext  miui-services.jar patched: Xiaomi eye-care settings also drive the AOSP night display; the Lenovo
               keyboard's split-screen and maximize-window keys trigger the native split-screen and full-window
               actions (#188);
               lib64/libmiinputflinger.so: vertical test of the edge back gesture gets a 20 px minimum (#141)
   product     mi_ext/product merged in (same reason as pangu); build.prop: 4 KiB pages, no lcd_density,
               Xiaomi Pad 8 identity taken from the yupei odm (the Lenovo odm would otherwise make the device
-              "TB710FU" to the Xiaomi framework), stylus on, skiagl;
+              "TB710FU" to the Xiaomi framework) except the market name, which is Lenovo's (#192), stylus on, skiagl;
               the two USB NCM overlays from work/overlay/ when present; Xiaomi Camera patched for the Lenovo camera
               HAL (front camera role, persist check; tb/miuicamera.py, #48), its stale prebuilt oat/ dropped; the system
               updater (app/Updater) removed: it would fetch Xiaomi Pad 8's own OTA, whose firmware is for another SoC (#49);
@@ -28,7 +30,7 @@ import errno, glob, json, os, re, shutil, stat, subprocess, sys, tarfile, time, 
 from pathlib import Path
 from xml.dom import minidom
 
-from . import face, layout, micmute, miuicamera, miuiinput, miuiservices, penrate
+from . import devicespecs, face, layout, micmute, miuicamera, miuiinput, miuiservices, penrate
 from .vendor import DISPLAYFEATURE_VERSION, PEN_FEATURES
 from .backup import file_sha256
 from .sources import WORK, SourceError
@@ -414,7 +416,10 @@ def product_prop(lines, miext, keep_finddevice, debug):
     out += ['', '# ---- TB710FU ----',
             '# Xiaomi Pad 8 identity (from the yupei odm); product first, so the Lenovo odm does not win',
             'ro.product.property_source_order=product,odm,vendor,system_ext,system']
-    out += [f'ro.product.product.{k}={v}' for k, v in YUPEI_ID.items()]
+    out += [f'ro.product.product.{k}={v}' for k, v in YUPEI_ID.items() if k != 'marketname']
+    # the name Settings and the device name show: Lenovo's (its vendor's ro.vendor.config.lgsi.market_name); the
+    # identity above (brand, device, model, ...) stays Xiaomi Pad 8's, which the Xiaomi services key on (#192)
+    out += [f'ro.product.product.marketname={devicespecs.MARKETNAME}']
     out += ['persist.sys.stylus.enable=1',
             '# wireless display colours: Skia/Vulkan TextureView YUV->RGB is wrong here, GL is right',
             'debug.hwui.renderer=skiagl']
@@ -533,6 +538,24 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     else:
         print(f'  ⚠ 用笔降刷新率补丁跳过（{pr["reason"]}）：90 / 144 Hz 下笔仍不能用', flush=True)
         changes['system'].append(f'用笔降刷新率补丁跳过：{pr["reason"]}')
+    # "My device" in Settings: the Lenovo specifications instead of the ones Xiaomi's server has for Xiaomi Pad 8 (#192)
+    print('  system：设置“我的设备”显示联想的规格（apktool 解包 HTMLViewer 的 dex → 补丁 → 重新打包签名）…', flush=True)
+    hv = os.path.join(S.root, devicespecs.REL)
+    if not os.path.isfile(hv):
+        raise SourceError(f'system 里没有 {devicespecs.REL}：这个小米版本没核对过')
+    ds = devicespecs.build(hv, hv + '.tb710fu', os.path.join(out, 'devicespecs'))
+    if ds['patched']:
+        os.replace(hv + '.tb710fu', hv)           # same path: keeps the official uid/gid/mode/SELinux label
+        hv_dir = os.path.dirname(hv)
+        rmtree(os.path.join(hv_dir, 'oat'))
+        left = sorted(set(os.listdir(hv_dir)) - {'HTMLViewer.apk'})
+        if left:
+            raise SourceError(f'{os.path.dirname(devicespecs.REL)} 里多出 {left}：打补丁不该留下别的文件')
+        changes['system'].append(f'{devicespecs.REL}：设置“我的设备”的处理器、电池、摄像头、屏幕规格换成联想的（#192，'
+                                 f'{", ".join(ds["dex"])}），测试密钥重签，去掉旧的 oat/')
+    else:
+        print(f'  ⚠ 联想规格补丁跳过（{ds["reason"]}）：设置“我的设备”仍显示小米平板 8 的规格', flush=True)
+        changes['system'].append(f'联想规格补丁跳过：{ds["reason"]}')
     edit_lines(os.path.join(sysroot, 'build.prop'), lambda ls: system_prop(ls, debug))
     changes['system'].append('build.prop: media.settings.xml 注释掉' + ('；调试版 adb' if debug else ''))
     for name in KEYLAYOUTS:
@@ -708,7 +731,8 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
 
     # images
     res = {'xiaomi': xiaomi_dir, 'version': info['version'], 'find_device': keep_finddevice, 'debug': debug,
-           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'penrate': pr, 'images': {}}
+           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'penrate': pr, 'devicespecs': ds,
+           'images': {}}
     for st in (S, P) + ((E,) if e_changed else ()):
         print(f'  打包 {st.name}（EROFS lz4hc）…', flush=True)
         t0 = time.time()
