@@ -14,9 +14,10 @@ mCurrentUser = UserHandle.USER_NULL, and writing the night display settings for 
 IllegalArgumentException ("Call does not support special user #-10000") in system_server — a reboot loop when
 eye care was enabled. The boot-completed hook covers the "eye care was already on" case.
 
-It also makes the Lenovo keyboard's split-screen key (mapped to KEYCODE_WINDOW, 171) call HyperOS's native
-launch_split_screen_to_left. The ordinary keyboard-shortcut route cannot do this for a meta-less key:
-KeyboardCombinationManagerStubImpl.interceptKey() returns early whenever metaState == 0 (#188).
+It also makes two Lenovo keyboard keys call their native HyperOS actions: the split-screen key (mapped to
+KEYCODE_WINDOW, 171) calls launch_split_screen_to_left, and the maximize-window key (mapped to KEYCODE_FULLSCREEN, 325)
+calls launch_app_full_window (the same action as Meta+Up). The ordinary keyboard-shortcut route cannot do this for a
+meta-less key: KeyboardCombinationManagerStubImpl.interceptKey() returns early whenever metaState == 0 (#188).
 
 Like the Xiaomi Camera patch, only the dex files go through apktool (no new tool); the jar is the original one
 entry by entry with only the patched dex replaced (stored), then zipalign. The jar is not signed.
@@ -258,74 +259,83 @@ def patch_color(smali):
 
 PATCHES = (('eyecare', MARK, patch_eyecare), ('color', COLOR_MARK, patch_color))
 
-# Keyboard split-screen key (#188).  A meta-less rule in miuishortcuts.xml can never work: the stock
-# KeyboardCombinationManagerStubImpl.interceptKey() returns early whenever metaState == 0, and on this tablet
-# system_server's getResources() still selected the OEM android.miui.overlay copy of miuishortcuts.xml instead
-# of our RRO.  Patch the manager directly: the Lenovo keylayout maps 0x0c0395 to KEYCODE_WINDOW (171), which
-# becomes a dedicated split-screen key.
-SPLIT_CLASS = 'com/android/server/input/KeyboardCombinationManagerStubImpl.smali'
-SPLIT_MARK = 'tb710fuHandleSplitKey'
-SPLIT_ANCHOR = '.method public interceptKey(Landroid/view/KeyEvent;)Z\n    .locals 9\n'
-SPLIT_COND0 = ('    :cond_0\n'
-               '    invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I\n')
-SPLIT_HELPER = '''
+# Keyboard split-screen and maximize-window keys (#188).  A meta-less rule in miuishortcuts.xml can never work: the
+# stock KeyboardCombinationManagerStubImpl.interceptKey() returns early whenever metaState == 0, and on this tablet
+# system_server's getResources() still selected the OEM android.miui.overlay copy of miuishortcuts.xml instead of our
+# RRO.  Patch the manager directly: the Lenovo keylayout maps 0x0c0395 to KEYCODE_WINDOW (171) and 0x0c0394 to
+# KEYCODE_FULLSCREEN (325); the helper calls the same native actions as Meta+Left and Meta+Up.
+KEYBOARD_CLASS = 'com/android/server/input/KeyboardCombinationManagerStubImpl.smali'
+KEYBOARD_MARK = 'tb710fuHandleKeyboardKey'
+KEYBOARD_ANCHOR = '.method public interceptKey(Landroid/view/KeyEvent;)Z\n    .locals 9\n'
+KEYBOARD_COND0 = ('    :cond_0\n'
+                  '    invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I\n')
+KEYBOARD_HELPER = '''
 
-.method private tb710fuHandleSplitKey(Landroid/view/KeyEvent;)Z
+.method private tb710fuHandleKeyboardKey(Landroid/view/KeyEvent;)Z
     .locals 5
 
     invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I
     move-result v0
     const/16 v1, 0xab
-    if-ne v0, v1, :cond_tb_sk_not_split
+    if-ne v0, v1, :cond_tb_kk_not_split
+    const-string v2, "launch_split_screen_to_left"
+    const-string v3, "0+171"
+    goto :cond_tb_kk_action
 
+    :cond_tb_kk_not_split
+    const/16 v1, 0x145
+    if-ne v0, v1, :cond_tb_kk_not_key
+    const-string v2, "launch_app_full_window"
+    const-string v3, "0+325"
+    goto :cond_tb_kk_action
+
+    :cond_tb_kk_not_key
+    const/4 v0, 0x0
+    return v0
+
+    :cond_tb_kk_action
     invoke-virtual {p1}, Landroid/view/KeyEvent;->getAction()I
     move-result v0
-    if-nez v0, :cond_tb_sk_consumed
+    if-nez v0, :cond_tb_kk_consumed
 
     invoke-virtual {p1}, Landroid/view/KeyEvent;->getRepeatCount()I
     move-result v0
-    if-nez v0, :cond_tb_sk_consumed
+    if-nez v0, :cond_tb_kk_consumed
 
     new-instance v0, Landroid/os/Bundle;
     invoke-direct {v0}, Landroid/os/Bundle;-><init>()V
     iget-object v1, p0, Lcom/android/server/input/KeyboardCombinationManagerStubImpl;->mContext:Landroid/content/Context;
     invoke-static {v1}, Lcom/miui/server/input/util/ShortCutActionsUtils;->getInstance(Landroid/content/Context;)Lcom/miui/server/input/util/ShortCutActionsUtils;
     move-result-object v1
-    const-string v2, "launch_split_screen_to_left"
-    const-string v3, "0+171"
     const/4 v4, 0x0
     invoke-virtual {v1, v2, v3, v0, v4}, Lcom/miui/server/input/util/ShortCutActionsUtils;->triggerFunction(Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;Z)Z
 
-    :cond_tb_sk_consumed
+    :cond_tb_kk_consumed
     const/4 v0, 0x1
-    return v0
-
-    :cond_tb_sk_not_split
-    const/4 v0, 0x0
     return v0
 .end method
 
 '''
 
 
-def patch_splitkey(smali):
-    """Make KEYCODE_WINDOW trigger HyperOS's native left split-screen (repeat is ignored)."""
-    if SPLIT_MARK in smali:
+def patch_keyboardkeys(smali):
+    """Make KEYCODE_WINDOW and KEYCODE_FULLSCREEN trigger HyperOS's native split-screen / full-window actions."""
+    if KEYBOARD_MARK in smali:
         raise Skip('已经有补丁标记')
-    if smali.count(SPLIT_ANCHOR) != 1:
-        raise Skip(f'interceptKey 的锚点有 {smali.count(SPLIT_ANCHOR)} 处（应为 1）')
-    if smali.count(SPLIT_COND0) != 1:
-        raise Skip(f'interceptKey 的 cond_0 锚点有 {smali.count(SPLIT_COND0)} 处（应为 1）')
-    smali = smali.replace(SPLIT_ANCHOR, SPLIT_HELPER + SPLIT_ANCHOR, 1)
-    smali = smali.replace(SPLIT_COND0,
+    if smali.count(KEYBOARD_ANCHOR) != 1:
+        raise Skip(f'interceptKey 的锚点有 {smali.count(KEYBOARD_ANCHOR)} 处（应为 1）')
+    if smali.count(KEYBOARD_COND0) != 1:
+        raise Skip(f'interceptKey 的 cond_0 锚点有 {smali.count(KEYBOARD_COND0)} 处（应为 1）')
+    smali = smali.replace(KEYBOARD_ANCHOR, KEYBOARD_HELPER + KEYBOARD_ANCHOR, 1)
+    smali = smali.replace(KEYBOARD_COND0,
                           '    :cond_0\n'
                           '    invoke-direct {p0, p1}, Lcom/android/server/input/'
-                          'KeyboardCombinationManagerStubImpl;->tb710fuHandleSplitKey(Landroid/view/KeyEvent;)Z\n'
+                          'KeyboardCombinationManagerStubImpl;->tb710fuHandleKeyboardKey(Landroid/view/KeyEvent;)Z\n'
                           '    move-result v0\n'
-                          '    if-eqz v0, :cond_tb_sk_continue\n'
+                          '    if-eqz v0, :cond_tb_kk_continue\n'
                           '    const/4 v0, 0x1\n'
                           '    return v0\n'
-                          '    :cond_tb_sk_continue\n'
+                          '    :cond_tb_kk_continue\n'
                           '    invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I\n', 1)
     return smali
 
@@ -374,17 +384,17 @@ def build(jar, out_jar, work):
             return res
         cls = os.path.join(dec, hits[0])
         text, res['applied'], res['skipped'] = patch_smali(open(cls, encoding='utf-8').read())
-        kb_hits = class_hits(SPLIT_CLASS)
+        kb_hits = class_hits(KEYBOARD_CLASS)
         ktext = None
         if len(kb_hits) != 1 or miuicamera._dex_of(kb_hits[0]) != miuicamera._dex_of(hits[0]):
-            res['skipped']['splitkey'] = f'{SPLIT_CLASS} 有 {len(kb_hits)} 份，或与 {CLASS} 不在同一个 dex'
+            res['skipped']['keyboardkeys'] = f'{KEYBOARD_CLASS} 有 {len(kb_hits)} 份，或与 {CLASS} 不在同一个 dex'
         else:
             try:
                 kpath = os.path.join(dec, kb_hits[0])
-                ktext = patch_splitkey(open(kpath, encoding='utf-8').read())
-                res['applied'].append('splitkey')
+                ktext = patch_keyboardkeys(open(kpath, encoding='utf-8').read())
+                res['applied'].append('keyboardkeys')
             except Skip as e:
-                res['skipped']['splitkey'] = str(e)
+                res['skipped']['keyboardkeys'] = str(e)
         if not res['applied']:
             res['reason'] = '；'.join(f'{k}：{v}' for k, v in res['skipped'].items())
             return res
@@ -399,8 +409,8 @@ def build(jar, out_jar, work):
         for name, mark, _ in PATCHES:
             if name in res['applied'] and mark.encode() not in new:
                 raise SourceError(f'miui-services：重新打包后的 dex 里没有 {name} 的补丁标记')
-        if 'splitkey' in res['applied'] and SPLIT_MARK.encode() not in new:
-            raise SourceError('miui-services：重新打包后的 dex 里没有 splitkey 的补丁标记')
+        if 'keyboardkeys' in res['applied'] and KEYBOARD_MARK.encode() not in new:
+            raise SourceError('miui-services：重新打包后的 dex 里没有 keyboardkeys 的补丁标记')
         unaligned = os.path.join(work, 'unaligned.jar')
         miuicamera.repack(jar, unaligned, {dex: new}, drop=None, label='miui-services')
         aligned = os.path.join(work, 'aligned.jar')

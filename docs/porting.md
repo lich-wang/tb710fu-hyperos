@@ -106,6 +106,8 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
 
 分屏键（HID `0x0c0395`）在 keylayout 里映射为 `WINDOW`（`KEYCODE_WINDOW` = 171）。单按 WINDOW 在本版 HyperOS 没有处理，键盘快捷方式表也走不通：`KeyboardCombinationManagerStubImpl.interceptKey()` 对 `metaState == 0` 的 down 会在匹配规则前直接返回 false。因此 `framework` 在 `system_ext` 的 `miui-services.jar` 里补了 `KeyboardCombinationManagerStubImpl.interceptKey`（`tools/tb/miuiservices.py`）：识别 171 后，在首次 ACTION_DOWN 调 `ShortCutActionsUtils.triggerFunction("launch_split_screen_to_left", "0+171", Bundle(), false)`，与 Meta+左方向键最终走同一个原生分屏动作（`type=11`）。默认向左分屏（原厂分屏键没有方向）。补丁对 DOWN/UP 都返回 true，不过实测上层仍会把 WINDOW 事件转发给前台应用；米家、小米社区没有可见副作用，同时分屏正常触发。真机验证：实体分屏键和键盘源 `WINDOW` 注入均在米家进入分屏，小米社区主页用注入同样通过（日志 `shortcut:0+171 trigger function:launch_split_screen_to_left result:true`）。不修改/重签 `framework-ext-res.apk`。
 
+放大窗口键（HID `0x0c0394`）用 `FULLSCREEN`（`KEYCODE_FULLSCREEN` = 325）作为载体键码。HyperOS 自带的 Meta+Up 规则（`KeyboardCombinationRule` 的 type 10）调用 `ShortCutActionsUtils.triggerFunction("launch_app_full_window", …)`，会把焦点窗口从自由窗口（`windowingMode=5`）放大回全屏（1），也会退出分屏（6）；真机在小米社区里实测 `shortcut:65536+19 trigger function:launch_app_full_window result:true`。但单独的 `KEYCODE_FULLSCREEN` 没有处理者：在悬浮窗里注入 325 只有 `MiuiInputKeyEventLog`，窗口仍是悬浮窗。`framework` 因此在同一个 `KeyboardCombinationManagerStubImpl.interceptKey` 补丁里处理 325：首次 ACTION_DOWN 调 `ShortCutActionsUtils.triggerFunction("launch_app_full_window", "0+325", Bundle(), false)`，repeat 不再触发，171 的分屏分支保持不变。两个键共用 `miuiservices.py` 的 `tb710fuHandleKeyboardKey`；`framework.py` 的 `EXTRA_KEYS` 增加 `('0x0c0394', 'FULLSCREEN')`。
+
 ## 下一步
 
 - **#6（vendor/odm）✅**：`tb710fu.py vendor`。

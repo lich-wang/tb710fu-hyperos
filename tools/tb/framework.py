@@ -7,7 +7,8 @@ Every change and its reason is listed in docs/porting.md ("框架侧"). In short
               (double tap to wake goes through the vendor touchstub, #119); services.jar patched: the refresh rate is
               capped to a rate the Lenovo panel can sense the pen at while the pen is in use (tb/penrate.py, #160)
   system_ext  miui-services.jar patched: Xiaomi eye-care settings also drive the AOSP night display; the Lenovo
-              keyboard's split-screen key triggers the native split-screen action (#188);
+              keyboard's split-screen and maximize-window keys trigger the native split-screen and full-window
+              actions (#188);
               lib64/libmiinputflinger.so: vertical test of the edge back gesture gets a 20 px minimum (#141)
   product     mi_ext/product merged in (same reason as pangu); build.prop: 4 KiB pages, no lcd_density,
               Xiaomi Pad 8 identity taken from the yupei odm (the Lenovo odm would otherwise make the device
@@ -45,9 +46,12 @@ KEYBOARD_KL = ('Vendor_17ef_Product_6271.kl',  # Lenovo Keyboard Pack, IIC 17ef:
 # Extra key usages appended to Generic.kl: (HID usage, KeyLayoutMap label). A label unknown to this framework's
 # KeyEvent table makes KeyLayoutMap reject the whole file, so only use names it accepts.
 #   MUTE   - microphone mute; stock ZUXOS 6271.kl maps it the same way (#135)
-#   WINDOW - split-screen key; maps to KEYCODE_WINDOW (171), which the miuiservices patch turns into HyperOS's
-#            native launch_split_screen_to_left (#188)
+#   FULLSCREEN - maximize-window key; bare KEYCODE_FULLSCREEN (325) normally does nothing. miuiservices patches
+#            KeyboardCombinationManagerStubImpl to call native launch_app_full_window (Meta+Up) (#188)
+#   WINDOW - split-screen key; bare KEYCODE_WINDOW (171) normally does nothing. miuiservices patches
+#            KeyboardCombinationManagerStubImpl to consume it and call native launch_split_screen_to_left (#188)
 EXTRA_KEYS = (('0x0c0391', 'MUTE'),
+              ('0x0c0394', 'FULLSCREEN'),
               ('0x0c0395', 'WINDOW'))
 OVERLAYS = ('TB710FUTetheringOverlay.apk', 'TB710FUConnectivityOverlay.apk')
 MTIME = 1230768000
@@ -477,12 +481,13 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
                 os.remove(f)
         ms['removed'] = gone
         what = {'eyecare': '护眼模式 → AOSP 夜间显示（#122）', 'color': '色温 → AOSP 白点矩阵（#139）',
-                'splitkey': '原装键盘分屏键：KEYCODE_WINDOW → 原生向左分屏（#188）'}
+                'keyboardkeys': '原装键盘分屏/放大窗口键：KEYCODE_WINDOW → 原生向左分屏、'
+                                'KEYCODE_FULLSCREEN → 原生放大窗口（#188）'}
         changes['system_ext'].append('framework/miui-services.jar：' + '；'.join(what[n] for n in ms['applied'])
                                      + f'（{ms["dex"]}），去掉旧的 ' + '、'.join(gone))
     for name, why in ms['skipped'].items():
         label = {'eyecare': '护眼模式（#122）', 'color': '色温（#139）',
-                 'splitkey': '分屏键（#188）'}[name]
+                 'keyboardkeys': '原装键盘分屏/放大窗口键（#188）'}[name]
         print(f'  ⚠ {label}补丁跳过（{why}）：这一项不起作用', flush=True)
         changes['system_ext'].append(f'{label}补丁跳过：{why}')
 
