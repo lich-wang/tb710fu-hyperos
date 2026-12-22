@@ -750,6 +750,7 @@ MENU = [
     ('4', '换安卓系统，带查找设备（开机向导完成之后）', ['flash', '--stage', 'system', '--variant', 'find'], True, True),
     (None, '── 没装 Freedom ──', None, False, False),
     ('5', '不清数据升级（upgrade）', ['flash', '--stage', 'upgrade'], True, True),
+    ('c', '认领：在别的电脑 / 工作区刷好的平板，只读核对后补刷入记录（之后才能用 5 升级）', ['flash', '--stage', 'adopt'], False, True),
     ('6', '全新刷入，清数据（first）', ['flash', '--stage', 'first'], True, True),
     ('7', '开机向导之后换带查找设备的 super（after-setup）', ['flash', '--stage', 'after-setup'], True, True),
     (None, '── 恢复 ──', None, False, False),

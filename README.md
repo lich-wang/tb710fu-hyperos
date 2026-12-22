@@ -78,6 +78,7 @@
 | 构建 | `import` / `vendor` / `framework` / `bootchain` / `package`，跨平台可复现 | #20–#25 #28 #67 #107 |
 | 两阶段刷入 | `flash` 第一阶段（不带查找设备）→ 过开机向导 → 第二阶段；每次写入读回 | #29 |
 | 不清数据升级 | `flash --stage upgrade` | #52 |
+| 换了电脑 / 工作区后升级 | `flash --stage adopt`：只读核对平板跑的是本项目刷的系统（279 abl、测试密钥签名、system 的 dm-verity 根哈希、验证过的小米版本），补一份刷入记录，之后照常 `upgrade` | #201 |
 | 装了 Freedom 后升级安卓 | `flash --stage system`：只写 super + 重签 vbmeta / vbmeta_system，kShimC 和 Freedom 不动 | #61 #63 #99 |
 | 恢复 | `restore` 写回自己的备份；`restore-stock` 恢复联想官方原厂 495 | #29 #40 #59 #95 |
 | 9008 稳定性 | edl 固定版本、写入等 60 秒确认、按扇区读分区、自带 9008 加载器 | #73 #81 #83 #91 |

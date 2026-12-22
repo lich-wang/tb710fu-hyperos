@@ -118,6 +118,16 @@ python3 tools/tb710fu.py flash --stage upgrade             # 确认词 upgrade�
 升级前请把个人文件另外备份：userdata 不能回滚，升级后开不了机只能清数据重刷；`restore` 写回原系统后同样要清数据。
 升级只用于这台电脑两阶段刷好、之后没被 `restore` / `restore-stock` / 别的工具改过的平板（工具会核对）。**不要用系统自带的更新**（#49）。
 
+平板是用本项目刷好的，但换了电脑或工作区（新解压的工具包），`work/flash/<芯片序列号>.json` 没了，`upgrade` 会拒绝。能找到旧工作区就把这个文件拷过来；
+找不到就先认领（#201，只读，平板上什么都不写，要有这台平板的完整备份）：
+
+```bash
+python3 tools/tb710fu.py flash --stage adopt --dry-run   # 核对：279 abl、测试密钥签名的 vbmeta / vbmeta_system、system 的 dm-verity 根哈希、小米版本
+python3 tools/tb710fu.py flash --stage adopt             # 确认词 setup-done、adopt；只在这台电脑上补一份“两阶段刷完”的记录
+```
+
+认领要读出整个 system 分区（约 1 GB）重算哈希，比别的检查慢一两分钟。核对不过（不是本项目这条链刷的、版本不在验证列表里、装了 ArmadaOS Freedom）就拒绝，那样只能清数据重刷。
+
 - 每一步都有自己的检查，不通过就停下并说明原因；按提示处理，不要改代码绕过。
 - 也可以在构建完成前先跑 `check`，把结论发出来：这本身就是有用的测试数据。
 

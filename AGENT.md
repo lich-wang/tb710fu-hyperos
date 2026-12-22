@@ -57,7 +57,7 @@
 
 1. **唯一数据分区永不写入、永不擦除**：`persist`、`modemst1`、`modemst2`、`fsg`、`fsc`、`devinfo`、`frp`、`keystore`、`ssd`、
    `secdata`、`uefivarstore`、`cdt`、`ddr`、`proinfo`、`lenovolock`。工具会拒绝，你也不要用任何办法去碰。
-2. **确认词由用户决定**：`flash`、`restore` 会打印写入计划并要求输入确认词（`flash`、`wipe`、`setup-done`、`upgrade`、`restore`）。
+2. **确认词由用户决定**：`flash`、`restore` 会打印写入计划并要求输入确认词（`flash`、`wipe`、`setup-done`、`upgrade`、`adopt`、`restore`）。
    先把计划原样给用户看，用户在对话里明确同意后才输入；`wipe` 会清空平板数据，单独问；`setup-done` 只有用户确认开机向导已经完成才能输入。
    **不要用管道、`yes`、`expect`、环境变量等方式自动确认**。上一次的同意不覆盖下一次。
 3. **进 9008 由用户自己按键**：你无法替用户按。每次要读写平板之前，把按键步骤讲清楚，等用户回复"好了"再运行命令。
@@ -95,6 +95,7 @@
 | 11 | `flash --stage after-setup`（第二阶段） | ✔ | **是** | 读回一致；之后可以在设置里登录小米账号 |
 | 12 | `report` → 整理报告 → 用户同意后 `gh issue create` | | | issue 已创建，把链接给用户 |
 | 以后 | 新的小米版本 / 本项目新修复：重新构建到 `package`，再 `flash --stage upgrade --dry-run` → `flash --stage upgrade` | ✔ | **是** | 不清数据；只用于这台电脑两阶段刷好的平板。确认词 `upgrade` 由用户决定。装了 ArmadaOS Freedom 时 `upgrade` 会拒绝，改用 `flash --stage system` |
+| 换了电脑 / 工作区 | 平板是本项目刷好的，但这台电脑没有刷入记录（`upgrade` 拒绝）：`flash --stage adopt --dry-run` → `flash --stage adopt`，再走上一行的升级 | ✔ | 否 | 只读核对通过后补一份记录；确认词 `setup-done`、`adopt` 由用户决定。核对不过就停下提 issue，不要自己写记录文件 |
 
 - 构建（3–7）不需要平板，一共要一两个小时，期间可以让用户把平板拔掉。
 - 用户只想先做一部分（例如只跑到 `check`）也可以：在那一步停下，同样走第 12 步报告。

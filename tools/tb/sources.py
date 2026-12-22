@@ -266,6 +266,19 @@ class EdlSource:
         skip = offset - first * layout.SECTOR
         return data[skip:skip + length]
 
+    def read_range_to_file(self, name, offset, length, path):
+        """A sector-aligned range of a partition straight into a file (ranges too large to hold in memory)."""
+        p = self.parts[name]
+        if offset % layout.SECTOR or length % layout.SECTOR:
+            raise SourceError(f'{name}: 读取范围没有按扇区对齐')
+        first, count = offset // layout.SECTOR, length // layout.SECTOR
+        if first + count > p['sectors']:
+            raise SourceError(f'{name}: 读取超出分区')
+        self.read_sectors(p['lun'], p['start'] + first, count, path)
+        got = os.path.getsize(path) if os.path.exists(path) else -1
+        if got != length:
+            raise SourceError(f'{name}: 读到 {got} 字节，应为 {length}')
+
     def reread_parts(self):
         """Partition table read again from the device (to compare after writing)."""
         return layout.parse_printgpt(self.edl('printgpt', ok=r'Parsing Lun 0'))
