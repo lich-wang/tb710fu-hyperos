@@ -83,6 +83,14 @@ def finder_file(name):
     return name == '.DS_Store' or name.startswith('._')
 
 
+def leftovers(stage, directory, keep):
+    """Files in an app directory other than `keep`, after a patch replaced its APK and removed oat/.
+    Host Finder metadata the image never had is ignored (Stage.mkfs leaves it out anyway)."""
+    rel_dir = os.path.relpath(directory, stage.root)
+    return sorted(x for x in os.listdir(directory) if x != keep and not
+                  (finder_file(x) and os.path.join(rel_dir, x) not in stage.meta and os.path.join(rel_dir, x) not in stage.extra))
+
+
 def rmtree(path):
     """shutil.rmtree that survives Finder dropping a .DS_Store into a directory while it is being removed."""
     for attempt in range(5):
@@ -548,7 +556,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         os.replace(hv + '.tb710fu', hv)           # same path: keeps the official uid/gid/mode/SELinux label
         hv_dir = os.path.dirname(hv)
         rmtree(os.path.join(hv_dir, 'oat'))
-        left = sorted(set(os.listdir(hv_dir)) - {'HTMLViewer.apk'})
+        left = leftovers(S, hv_dir, 'HTMLViewer.apk')
         if left:
             raise SourceError(f'{os.path.dirname(devicespecs.REL)} 里多出 {left}：打补丁不该留下别的文件')
         changes['system'].append(f'{devicespecs.REL}：设置“我的设备”的处理器、电池、摄像头、屏幕规格换成联想的（#192，'
@@ -703,7 +711,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     where = miuicamera.build(cam, patched, os.path.join(out, 'miuicamera'))
     os.replace(patched, cam)                      # same path: keeps the official uid/gid/mode/SELinux label
     shutil.rmtree(os.path.join(cam_dir, 'oat'), ignore_errors=True)
-    left = sorted(set(os.listdir(cam_dir)) - {'MiuiCamera.apk'})
+    left = leftovers(P, cam_dir, 'MiuiCamera.apk')
     if left:
         raise SourceError(f'priv-app/MiuiCamera 里多出 {left}：打补丁不该留下别的文件')
     changes['product'].append(f'priv-app/MiuiCamera：前摄角色表（{where["role_table"]}）、persist 自检'
