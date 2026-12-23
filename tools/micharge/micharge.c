@@ -150,14 +150,24 @@ done:
     return ok;
 }
 
-static int set_charge_disabled(int disabled) {
+/* a setter that answered false: the HAL refused it (its own log says why) */
+static int lenovo_set(transaction_code_t code, enum arg kind, int32_t arg) {
     int32_t r = 0;
-    return lenovo_call(L_SET_BATTERY_CHARGE_DISABLED, A_BOOL, disabled, 1, &r) == 0 && r ? 0 : -1;
+    if (lenovo_call(code, kind, arg, 1, &r))
+        return -1;
+    if (!r) {
+        LOGE("Lenovo battery HAL call %u(%d) returned false", code, arg);
+        return -1;
+    }
+    return 0;
+}
+
+static int set_charge_disabled(int disabled) {
+    return lenovo_set(L_SET_BATTERY_CHARGE_DISABLED, A_BOOL, disabled);
 }
 
 static int set_protected_level(int32_t level) {
-    int32_t r = 0;
-    return lenovo_call(L_SET_BATTERY_PROTECTED_LEVEL, A_INT, level, 1, &r) == 0 && r ? 0 : -1;
+    return lenovo_set(L_SET_BATTERY_PROTECTED_LEVEL, A_INT, level);
 }
 
 static int capacity(void) {
@@ -199,6 +209,7 @@ static void *worker(void *unused) {
     int applied_limit = -1;   /* the limit the firmware range was last set for, -1 = unknown */
     int disabled = -1;        /* charging disabled by us, -1 = unknown */
 
+    LOGI("started: charging allowed, firmware range reset until smart_chg is set");
     int ep = epoll_create1(EPOLL_CLOEXEC);
     struct epoll_event ev = {.events = EPOLLIN, .data.fd = g_wake};
     epoll_ctl(ep, EPOLL_CTL_ADD, g_wake, &ev);
