@@ -5,6 +5,8 @@
                Matching Lenovo configurations also get the pen action (#87), the yupei refresh switch (#97)
                an empty IMTService for Find Device (#89, tools/mtdstub/) and an ITouchFeature that passes
                Xiaomi's double tap to wake switch to the Lenovo touch driver (#119, tools/touchstub/);
+               an IMiCharge that turns Xiaomi's charge protection (stop at 80 %) into Lenovo battery HAL calls
+               (#207, tools/micharge/);
                the Xiaomi PC engine behind WPS Office PC (chroot Linux user space + its policy, #137, tb/mslg.py);
                the backlight-to-nits map from the Lenovo product as a static overlay, which the Xiaomi automatic
                brightness ramp needs (#134, tb/brightness.py; Java, apktool, zipalign, apksigner).
@@ -86,11 +88,11 @@ def stub_cil(domain, title, clients, extra=''):
     return '\n'.join(lines) + '\n' + extra
 
 
-def stub_vintf(package, interface):
+def stub_vintf(package, interface, version=1):
     return ('<manifest version="1.0" type="device">\n'
             '    <hal format="aidl">\n'
             f'        <name>{package}</name>\n'
-            '        <version>1</version>\n'
+            f'        <version>{version}</version>\n'
             '        <interface>\n'
             f'            <name>{interface}</name>\n'
             '            <instance>default</instance>\n'
@@ -150,7 +152,38 @@ TOUCH = {
                     '(allow tb_touchstub proc_{v} (file (read write open getattr)))\n'),
     'props': ((b'ro.vendor.touchfeature.type', b'1', b'vendor_public_vendor_default_prop', b'int'),),
 }
-STUBS = (MTD, TOUCH)
+# micharge (#207): IMiCharge V2 for Xiaomi's charge protection only. Security Center writes smart_chg =
+# (limit << 16) | 0x11 / 0x10; the service turns it into the Lenovo battery HAL calls the ZUXOS charge protection
+# uses (firmware range + charging disabled at the limit), and answers everything else like a missing service.
+# It is a Lenovo battery HAL client (vendor attribute hal_lenovobattery_client), reads power_supply uevents and
+# keeps the tablet awake while one is handled (EPOLLWAKEUP: block_suspend). persist.vendor.smartchg=16 is the
+# yupei odm value: it makes Security Center offer "always protect (80 %)"; night protection stays off.
+MICHARGE = {
+    'name': 'micharge',
+    'instance': 'vendor.xiaomi.hardware.micharge.IMiCharge/default',
+    'bin': '/bin/hw/vendor.xiaomi.hardware.micharge-tb710fu',
+    'rc': '/etc/init/vendor.xiaomi.hardware.micharge-tb710fu.rc',
+    'rc_text': (b'# IMiCharge charge protection -> Lenovo battery HAL (TB710FU, tb710fu-hyperos #207)\n'
+                b'service vendor.micharge-tb710fu /vendor/bin/hw/vendor.xiaomi.hardware.micharge-tb710fu\n'
+                b'    class hal\n'
+                b'    user system\n'
+                b'    group system\n'
+                b'    capabilities BLOCK_SUSPEND\n'),
+    'vintf': '/etc/vintf/manifest/vendor.xiaomi.hardware.micharge-tb710fu.xml',
+    'vintf_text': stub_vintf('vendor.xiaomi.hardware.micharge', 'IMiCharge', 2),
+    'file_context': (r'/(vendor|system/vendor)/bin/hw/vendor\.xiaomi\.hardware\.micharge-tb710fu'
+                     '    u:object_r:tb_micharge_exec:s0'),
+    'domain': 'tb_micharge',
+    'platform': ('init', 'servicemanager', 'platform_app', 'system_app', 'system_server'),
+    'vendor_types': ('hal_lenovobattery_client', 'hal_lenovobattery_service'),
+    'cil': stub_cil('tb_micharge', 'IMiCharge charge protection -> Lenovo battery HAL (TB710FU, tb710fu-hyperos #207)',
+                    ('platform_app', 'system_app', 'system_server'),
+                    '(typeattributeset hal_lenovobattery_client (tb_micharge))\n'
+                    '(allow tb_micharge self (netlink_kobject_uevent_socket (create bind read getopt setopt)))\n'
+                    '(allow tb_micharge self (capability2 (block_suspend)))\n'),
+    'props': ((b'persist.vendor.smartchg', b'16', b'vendor_public_vendor_default_prop', b'int'),),
+}
+STUBS = (MTD, TOUCH, MICHARGE)
 
 
 # ---------------------------------------------------------------- fstab
@@ -750,6 +783,9 @@ def apply_stub(img, stub):
     missing = [f'{t}_{v}' for t in stub['platform'] if f'{t}_{v}'.encode() not in declared]
     if missing:
         return '跳过：平台策略里没有 ' + '、'.join(missing)
+    missing = [t for t in stub.get('vendor_types', ()) if t.encode() not in names]
+    if missing:
+        return '跳过：vendor 策略里没有 ' + '、'.join(missing)
     rules = [line.split() for line in files[PROPERTY_CONTEXTS].splitlines()
              if line.strip() and not line.lstrip().startswith(b'#')]
     for key, _, ptype, _ in stub['props']:
@@ -876,6 +912,7 @@ def edit_vendor(src, dest, product=None):
     refresh_status = apply_refresh_switch(dest)
     mtd_status = apply_stub(dest, MTD)
     touch_status = apply_stub(dest, TOUCH)
+    micharge_status = apply_stub(dest, MICHARGE)
     brightness_status = brightness.apply(dest, product) if product else '跳过：没给联想 product'
     df = overlay_xiaomi_displayfeature(dest, displayfeature_xiaomi())
     pc = mslg.apply(dest, displayfeature_xiaomi())
@@ -895,7 +932,8 @@ def edit_vendor(src, dest, product=None):
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
     return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'refresh_switch': refresh_status,
-            'mtd_stub': mtd_status, 'touch_stub': touch_status, 'brightness_map': brightness_status,
+            'mtd_stub': mtd_status, 'touch_stub': touch_status, 'micharge': micharge_status,
+            'brightness_map': brightness_status,
             'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
             'after_sha256': hashlib.sha256(new.encode()).hexdigest(), 'displayfeature': df,
             'pc_engine': pc, 'face_feature': face_feature_status}

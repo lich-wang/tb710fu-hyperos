@@ -138,7 +138,17 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     做法同上）：只实现双击这一项，写 `/proc/gesture_control` 的 `1`/`0` 并能读回；其它 setter 返回 -1，getter 返回 0、空串或 4 个 0
     （Java 端 `getModeValue` 按 4 个 int 读），回调只登记不调用。服务以 root 跑在自己的域 `tb_touchstub`，策略只多一条写 proc 文件；
     `ro.vendor.touchfeature.type=1` 标成 `vendor_public_vendor_default_prop`（QTI 公开的 vendor 属性，system_server 和设置能读）。
-    两个服务共用 `vendor.py` 的 `apply_stub`：所有检查在第一次写入前做完，vendor 里已有同名服务、文件、类型或属性就原样保留并说明原因。
+  - 充电保护（#207）：安全中心（MIUISecurityCenterPad）的「始终充电保护」只在 `persist.vendor.smartchg` 第 4 位（16）为 1 时出现，
+    开启时经 `miui.util.IMiCharge.setMiChargePath("smart_chg", (80 << 16) | 0x11)` 发给 `vendor.xiaomi.hardware.micharge.IMiCharge/default`（AIDL V2），
+    关闭写 `0x10`；小米的 HAL 写小米充电驱动，联想 vendor 两者都没有。联想原厂的充电保护（ZUXOS 设置）在 system_server 里调联想电池 HAL
+    `vendor.lenovo.hardware.battery.IBattery`：到上限 `setBatteryChargeDisabled(true)`（适配器继续供电），关机充电用
+    `setBatteryProtectedLevel(100000 + 下限×1000 + 上限)`（关闭 95100）。vendor 步骤加一个 IMiCharge V2（`tools/micharge/`，做法同上）：
+    只认 `smart_chg` 的 0x11（上限 L）和 0x10，转成联想 HAL 的固件区间 `[L-5, L]`，并在电量到 L 时停止充电、降到 L-5 时恢复；
+    电量在每次 power_supply uevent（EPOLLWAKEUP，处理完才允许休眠）和至少每分钟读一次。其它调用的回复和没有服务时一样（字符串 null、整数 -1、
+    设置失败、`isFunctionSupported` 只对 `smart_chg` 为 true），system_server 不会因此走新的分支。服务以 system 跑在 `tb_micharge` 域：
+    联想电池 HAL 的客户端（`hal_lenovobattery_client`）、读 uevent、`block_suspend`；`persist.vendor.smartchg=16`（yupei odm 的值）标成
+    `vendor_public_vendor_default_prop`。不开智能（夜间）保护，它要小米固件学习充电习惯。
+    三个服务共用 `vendor.py` 的 `apply_stub`：所有检查在第一次写入前做完，vendor 里已有同名服务、文件、类型或属性就原样保留并说明原因。
     AOD（息屏显示）不做：屏是 LCD，联想原厂 `ro.vendor.config.lgsi.aod.support=0`。
     离线：联想 495 vendor + 小米 OS4.0.12.0 的系统侧策略用 secilc 联编通过；完整 neverallow 检查和不加时一样（原有 84 处，开机现编时跳过），没有新增。
   - 自动亮度（#134）：小米 `miui-services.jar` 的 `RampRateController` 在自动模式（`auto_brightness_rate`）按尼特曲线算渐变速率，
