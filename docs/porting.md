@@ -152,6 +152,27 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     三个服务共用 `vendor.py` 的 `apply_stub`：所有检查在第一次写入前做完，vendor 里已有同名服务、文件、类型或属性就原样保留并说明原因。
     AOD（息屏显示）不做：屏是 LCD，联想原厂 `ro.vendor.config.lgsi.aod.support=0`。
     离线：联想 495 vendor + 小米 OS4.0.12.0 的系统侧策略用 secilc 联编通过；完整 neverallow 检查和不加时一样（原有 84 处，开机现编时跳过），没有新增。
+  - 杜比 / 音质音效（#173）：联想 vendor 的杜比 DAX3 整套都在（`soundfx/libswdap.so`，效果 UUID `9d4921da-8225-4f29-aefa-39537a04bcaa`；
+    DMS `vendor.dolby.hardware.dms@2.0-service`；调音 `/vendor/etc/dolby/dax-default.xml`），驱动它的联想杜比应用在 system/product 里，被小米系统换掉了。
+    小米 yupei 的杜比也是 DAX3、同一个效果 UUID，没有单独的杜比应用：音质音效（`com.miui.misound`）用 DAX 参数（5 = 设置，`0` 开关、`0x0A000000` 配置档、
+    `0x01000000` 配置档参数）直接驱动，system_server 的 `DolbyEffectController`（miui-services）按外放/耳机/蓝牙/USB 用参数 4 选调音设备
+    （`default_internal_speaker`、`default_headphone`、`default_bluetooth`、`default_usb`，联想的 `dax-default.xml` 里也是这些名字）。
+    两边都只在 `ro.vendor.audio.dolby.dax.support=true` 时启用，而联想策略只让音频进程读 `vendor_audio_prop`：音质音效读不到任何音效开关，
+    「音效模式」下拉框被删掉后又去读它的值，打开就崩（`h.i.M0` 的 NPE）。vendor 步骤加 `ro.vendor.audio.dolby.dax.support=true`（`ro.vendor.audio.` 前缀
+    本来就标成 `vendor_audio_prop`），并照 yupei 让 bluetooth、bootanim、platform_app、priv_app、system_app、system_server 读 `vendor_audio_prop`
+    （联编 neverallow 与不加时相同，84 处）；不给第三方应用读，不改联想的调音文件。
+    平板上只读核对过：shell 建的 DAP 认 DAX 参数（9 个配置档，参数 4 返回 0，DMS 随即下发外放调音参数）。
+    配置档编号两边不同：小米界面的「智能 / 影院 / 音乐 / 人声」是 0、1、2、8，联想文件里 0–2 相同，8 是 Game、Voice 在 3
+    （这台平板的音质音效页面不显示这几个选项，走不到）。
+    真机（参考平板）：开机时小米 audioserver 打开 DAP（`dolbySetupDaxEffect(): set dolby enable: 1`），音质音效打开显示「杜比全景声」。
+    均衡器页面不管当前是哪种音效，都会再建一个小米 Dirac 音效（`android.media.audiofx.DiracSound`，`e069d9e0-8329-11df-9168-0002a5d5c51b`），
+    每个频段同时写杜比和 Dirac；联想 vendor 没有 Dirac，构造抛异常、没人接，点「均衡器」就崩。
+    `ro.vendor.audio.soundfx.type=mi`（yupei 的值）试过：改走 `MiSoundUtils`，它构造时吞掉异常、之后每次调用都用空对象，主页面打开就崩，更糟，不用。
+    所以 vendor 加一个占位音效 `tools/diracstub/`（`/vendor/lib64/soundfx/libtbdiracstub.so`，登记进有杜比 DAP 的 `audio_effects.xml`，
+    权限和标签同 `libswdap.so`）：按 `DiracSound` 的参数（1 耳机类型、2 频段电平字符串、3/4/5/7/8/9 整数）存了再原样返回，所有实例共用一份；
+    不处理声音（音质音效只调 `setMusic`/`setHeadsetType`/`setLevel`/`setHifiMode`，从不启用它；万一启用，`process` 原样拷贝输入）。
+    结构体按 AOSP `system/audio_effect.h`、`hardware/audio_effect.h` 写，静态断言固定 arm64 布局；平板上以 shell 加载、按 `DiracSound` 的字节格式
+    测过参数读写、两种格式的原样拷贝和叠加、错误请求（69 项全过）。
   - 自动亮度（#134）：小米 `miui-services.jar` 的 `RampRateController` 在自动模式（`auto_brightness_rate`）按尼特曲线算渐变速率，
     要用 `DisplayDeviceConfig.getNitsFromBacklight()` / `getBrightnessFromNit()` 在亮度和尼特之间换算，最后取 `MathUtils.max(速率, 1/4095)`。
     这块屏既没有带 `<screenBrightnessMap>` 的 `display_id_*.xml`，`config.xml` 的 `config_screenBrightnessNits` /
