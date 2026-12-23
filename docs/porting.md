@@ -165,14 +165,15 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     配置档编号两边不同：小米界面的「智能 / 影院 / 音乐 / 人声」是 0、1、2、8，联想文件里 0–2 相同，8 是 Game、Voice 在 3
     （这台平板的音质音效页面不显示这几个选项，走不到）。
     真机（参考平板）：开机时小米 audioserver 打开 DAP（`dolbySetupDaxEffect(): set dolby enable: 1`），音质音效打开显示「杜比全景声」。
-    均衡器页面不管当前是哪种音效，都会再建一个小米 Dirac 音效（`android.media.audiofx.DiracSound`，`e069d9e0-8329-11df-9168-0002a5d5c51b`），
-    每个频段同时写杜比和 Dirac；联想 vendor 没有 Dirac，构造抛异常、没人接，点「均衡器」就崩。
-    `ro.vendor.audio.soundfx.type=mi`（yupei 的值）试过：改走 `MiSoundUtils`，它构造时吞掉异常、之后每次调用都用空对象，主页面打开就崩，更糟，不用。
-    所以 vendor 加一个占位音效 `tools/diracstub/`（`/vendor/lib64/soundfx/libtbdiracstub.so`，登记进有杜比 DAP 的 `audio_effects.xml`，
-    权限和标签同 `libswdap.so`）：按 `DiracSound` 的参数（1 耳机类型、2 频段电平字符串、3/4/5/7/8/9 整数）存了再原样返回，所有实例共用一份；
-    不处理声音（音质音效只调 `setMusic`/`setHeadsetType`/`setLevel`/`setHifiMode`，从不启用它；万一启用，`process` 原样拷贝输入）。
-    结构体按 AOSP `system/audio_effect.h`、`hardware/audio_effect.h` 写，静态断言固定 arm64 布局；平板上以 shell 加载、按 `DiracSound` 的字节格式
-    测过参数读写、两种格式的原样拷贝和叠加、错误请求（69 项全过）。
+    音质音效还要一个小米音效：均衡器每个频段同时写杜比和它，「音效选择」（杜比 / 小米音效 / 关）开关它们。用哪个由 `ro.vendor.audio.soundfx.type` 决定：
+    不设（联想）是 Dirac（`android.media.audiofx.DiracSound`），联想没有它的库，构造抛异常、没人接，点「均衡器」就崩；而「音效选择」的处理函数不管设置，
+    直接把它当成 `MiSoundUtils` 用，换任何一项都崩（`ClassCastException: d0.f cannot be cast to d0.d`）。设成 yupei 的 `mi` 用 `android.media.audiofx.MiSound`
+    （`5b8e36a5-144a-4c38-b1d7-0002a5d5c51b`），联想也没有，`MiSoundUtils` 构造时吞掉异常、之后用空对象，主页面打开就崩。
+    所以 vendor 在杜比那一步之后加 `ro.vendor.audio.soundfx.type=mi` 和一个占位音效 `tools/misoundstub/`（`/vendor/lib64/soundfx/libtbmisoundstub.so`，
+    登记进有杜比 DAP 的 `audio_effects.xml`，权限和标签同 `libswdap.so`）：MiSound 设的参数（整数 id；`{id, 序号}` 的小数字符串或字节，如频段电平、
+    耳道扫描值；耳机列表）存了再原样返回，没设过的返回 0 或 "0.0"，所有实例共用；不处理声音（启用时 `process` 原样拷贝输入）。只有音质音效读这个属性。
+    选「小米音效」等于关掉杜比、不加任何音效。结构体按 AOSP `system/audio_effect.h`、`hardware/audio_effect.h` 写，静态断言固定 arm64 布局；
+    平板上以 shell 加载、按 `MiSound` 的字节格式测过参数读写、两种格式的原样拷贝和叠加、存满和超长等错误请求（273 项全过）。
   - 自动亮度（#134）：小米 `miui-services.jar` 的 `RampRateController` 在自动模式（`auto_brightness_rate`）按尼特曲线算渐变速率，
     要用 `DisplayDeviceConfig.getNitsFromBacklight()` / `getBrightnessFromNit()` 在亮度和尼特之间换算，最后取 `MathUtils.max(速率, 1/4095)`。
     这块屏既没有带 `<screenBrightnessMap>` 的 `display_id_*.xml`，`config.xml` 的 `config_screenBrightnessNits` /

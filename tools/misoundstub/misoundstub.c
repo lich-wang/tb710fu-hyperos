@@ -1,15 +1,15 @@
 /*
- * Placeholder for Xiaomi's Dirac sound effect (uuid e069d9e0-8329-11df-9168-0002a5d5c51b) on TB710FU
+ * Placeholder for Xiaomi's MiSound sound effect (uuid 5b8e36a5-144a-4c38-b1d7-0002a5d5c51b) on TB710FU
  * (tb710fu-hyperos #173).
  *
- * Xiaomi's MiSound (音质音效) creates android.media.audiofx.DiracSound on the output mix whenever its
- * equalizer page is shown, also when the sound effect in use is Dolby: the equalizer writes every band to
- * Dolby and to Dirac. The Lenovo vendor has no Dirac library, the AudioEffect constructor throws and MiSound
- * does not catch it, so opening 均衡器 crashes. This library is that effect, minus Dirac: it keeps the
- * parameters DiracSound sets and returns them (1 headset type, 2 per-band level as a decimal string,
- * 3 mode, 4 music, 5 movie, 7 movie mode, 8 hi-fi mode, 9 speaker stereo mode; any other int parameter
- * is kept the same way), and never changes the sound: process() copies (or adds) its input to its
- * output unchanged. The values are shared by all instances, as with one global Dirac engine.
+ * Xiaomi's 音质音效 app (com.miui.misound) drives Dolby through the Lenovo DAP and keeps a second, Xiaomi sound
+ * effect (android.media.audiofx.MiSound with ro.vendor.audio.soundfx.type=mi) for its equalizer, its 音效选择
+ * switch (Dolby / 小米音效 / off) and its headset settings. The Lenovo vendor has no MiSound library, so the
+ * AudioEffect constructor throws and the app crashes on the next call. This library is that effect, minus the
+ * processing: it keeps every parameter MiSound sets (int ids, {id, index} keys with decimal strings or byte
+ * arrays) and returns it, with defaults for ones never set (0, or "0.0" for {id, index} keys), and never changes
+ * the sound: process() copies (or adds) its input to its output unchanged. The values are shared by all
+ * instances, as with one global engine.
  *
  * Loaded by the vendor effects HAL (android.hardware.audio.effect@7.0) through audio_effects.xml.
  * The structures below are the legacy effect ABI of AOSP system/audio_effect.h and
@@ -24,7 +24,7 @@
 #include <string.h>
 #include <android/log.h>
 
-#define TAG "tb_diracstub"
+#define TAG "tb_misoundstub"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 
 typedef struct {
@@ -138,25 +138,37 @@ enum {
 #define AUDIO_FORMAT_PCM_FLOAT 5
 
 static const effect_descriptor_t kDescriptor = {
-    /* type and uuid: DiracSound asks for type EFFECT_TYPE_NULL and this uuid */
-    .type = {0xe069d9e0, 0x8329, 0x11df, 0x9168, {0x00, 0x02, 0xa5, 0xd5, 0xc5, 0x1b}},
-    .uuid = {0xe069d9e0, 0x8329, 0x11df, 0x9168, {0x00, 0x02, 0xa5, 0xd5, 0xc5, 0x1b}},
+    /* type and uuid: MiSound asks for type EFFECT_TYPE_NULL and this uuid */
+    .type = {0x5b8e36a5, 0x144a, 0x4c38, 0xb1d7, {0x00, 0x02, 0xa5, 0xd5, 0xc5, 0x1b}},
+    .uuid = {0x5b8e36a5, 0x144a, 0x4c38, 0xb1d7, {0x00, 0x02, 0xa5, 0xd5, 0xc5, 0x1b}},
     .apiVersion = EFFECT_CONTROL_API_VERSION,
     .flags = EFFECT_FLAG_TYPE_INSERT | EFFECT_FLAG_INSERT_LAST,
     .cpuLoad = 0,
     .memoryUsage = 0,
-    .name = "DiracSound (TB710FU placeholder, no processing)",
+    .name = "MiSound (TB710FU placeholder, no processing)",
     .implementor = "tb710fu-hyperos",
 };
 
-#define LEVEL_BANDS 32
-#define LEVEL_LEN 16
-#define INT_PARAMS 64
+#define MAX_ENTRIES 512
+#define MAX_VALUE 4096 /* MiSound.setEarScanValues sends 512 floats */
 
 /* shared by all instances */
+typedef struct {
+    uint32_t klen;
+    uint8_t key[8];
+    uint32_t vlen;
+    uint8_t *value;
+} entry_t;
 static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
-static int32_t gInt[INT_PARAMS];
-static char gLevel[LEVEL_BANDS][LEVEL_LEN];
+static entry_t gStore[MAX_ENTRIES];
+static size_t gCount;
+
+static entry_t *find(const void *key, uint32_t klen) {
+    for (size_t i = 0; i < gCount; i++) {
+        if (gStore[i].klen == klen && memcmp(gStore[i].key, key, klen) == 0) return &gStore[i];
+    }
+    return NULL;
+}
 
 typedef struct {
     const struct effect_interface_s *itf;
@@ -211,83 +223,73 @@ static int32_t set_config(stub_t *s, const effect_config_t *c) {
     return 0;
 }
 
-/* Parameter keys: int32 id, or {2, band} for a level. Returns the slot, NULL when not one of ours. */
-static void *slot(const effect_param_t *p, size_t *len, bool *is_level) {
-    if (p->psize == sizeof(int32_t)) {
-        int32_t id;
-        memcpy(&id, p->data, sizeof(id));
-        if (id < 0 || id >= INT_PARAMS || id == 2) return NULL;
-        *len = sizeof(int32_t);
-        *is_level = false;
-        return &gInt[id];
-    }
-    if (p->psize == 2 * sizeof(int32_t)) {
-        int32_t key[2];
-        memcpy(key, p->data, sizeof(key));
-        if (key[0] != 2 || key[1] < 0 || key[1] >= LEVEL_BANDS) return NULL;
-        *len = LEVEL_LEN;
-        *is_level = true;
-        return gLevel[key[1]];
-    }
-    return NULL;
-}
+/* Keys are one int32 id or two ({id, index}); values 1..MAX_VALUE bytes. */
+static bool key_ok(uint32_t psize) { return psize == sizeof(int32_t) || psize == 2 * sizeof(int32_t); }
 
 static int32_t set_param(const effect_param_t *p, uint32_t cmdSize) {
-    if (cmdSize < sizeof(effect_param_t) || cmdSize < sizeof(effect_param_t) + voffset(p->psize) + p->vsize) {
+    if (cmdSize < sizeof(effect_param_t) || !key_ok(p->psize) || p->vsize == 0 || p->vsize > MAX_VALUE ||
+        cmdSize < sizeof(effect_param_t) + voffset(p->psize) + p->vsize) {
         return -EINVAL;
     }
-    const char *value = p->data + voffset(p->psize);
-    size_t len;
-    bool level;
+    const uint8_t *value = (const uint8_t *)p->data + voffset(p->psize);
+    int32_t status = 0;
     pthread_mutex_lock(&gLock);
-    void *dst = slot(p, &len, &level);
-    int32_t status = -EINVAL;
-    if (dst != NULL && level) {
-        /* Java writes String.valueOf(float).getBytes(): no terminator */
-        if (p->vsize > 0 && p->vsize < LEVEL_LEN) {
-            memset(dst, 0, LEVEL_LEN);
-            memcpy(dst, value, p->vsize);
-            status = 0;
+    entry_t *e = find(p->data, p->psize);
+    if (e == NULL && gCount < MAX_ENTRIES) {
+        e = &gStore[gCount++];
+        e->klen = p->psize;
+        memcpy(e->key, p->data, p->psize);
+        e->vlen = 0;
+        e->value = NULL;
+    }
+    if (e == NULL) {
+        status = -ENOSPC;
+    } else {
+        uint8_t *v = realloc(e->value, p->vsize);
+        if (v == NULL) {
+            status = -ENOMEM;
+        } else {
+            memcpy(v, value, p->vsize);
+            e->value = v;
+            e->vlen = p->vsize;
         }
-    } else if (dst != NULL && p->vsize == sizeof(int32_t)) {
-        memcpy(dst, value, sizeof(int32_t));
-        status = 0;
     }
     pthread_mutex_unlock(&gLock);
     return status;
 }
 
 static int32_t get_param(const effect_param_t *p, uint32_t cmdSize, effect_param_t *r, uint32_t *replySize) {
-    if (cmdSize < sizeof(effect_param_t) || cmdSize < sizeof(effect_param_t) + p->psize ||
+    if (cmdSize < sizeof(effect_param_t) || !key_ok(p->psize) || p->vsize > MAX_VALUE ||
+        cmdSize < sizeof(effect_param_t) + p->psize ||
         *replySize < sizeof(effect_param_t) + voffset(p->psize) + p->vsize) {
         return -EINVAL;
     }
     uint32_t psize = p->psize, vsize = p->vsize;
     memmove(r, p, sizeof(effect_param_t) + psize);
-    char *value = r->data + voffset(psize);
-    size_t len;
-    bool level;
-    pthread_mutex_lock(&gLock);
-    void *src = slot(r, &len, &level);
+    uint8_t *value = (uint8_t *)r->data + voffset(psize);
+    memset(value, 0, vsize);
     r->status = 0;
-    if (src != NULL && level) {
-        /* Java reads up to vsize bytes as a string and parses a float: "0.0" when never set */
-        const char *text = ((char *)src)[0] ? (char *)src : "0.0";
-        size_t n = strlen(text);
-        if (n > vsize) {
+    pthread_mutex_lock(&gLock);
+    const entry_t *e = find(r->data, psize);
+    if (e != NULL) {
+        if (e->vlen > vsize) {
             r->status = -EINVAL;
             r->vsize = 0;
         } else {
-            memset(value, 0, vsize);
-            memcpy(value, text, n);
-            r->vsize = (uint32_t)n;
+            memcpy(value, e->value, e->vlen);
+            r->vsize = e->vlen;
         }
-    } else if (src != NULL && vsize >= sizeof(int32_t)) {
-        memcpy(value, src, sizeof(int32_t));
-        r->vsize = sizeof(int32_t);
+    } else if (psize == 2 * sizeof(int32_t)) {
+        /* {id, index} values are read back as decimal strings (levels, gains, ear scan values) */
+        if (vsize < 3) {
+            r->status = -EINVAL;
+            r->vsize = 0;
+        } else {
+            memcpy(value, "0.0", 3);
+            r->vsize = 3;
+        }
     } else {
-        r->status = -EINVAL;
-        r->vsize = 0;
+        r->vsize = vsize; /* zeros: 0 for an int, an empty headset list for id 19 */
     }
     pthread_mutex_unlock(&gLock);
     *replySize = (uint32_t)(sizeof(effect_param_t) + voffset(psize) + r->vsize);
@@ -384,7 +386,7 @@ static int32_t lib_get_descriptor(const effect_uuid_t *uuid, effect_descriptor_t
 __attribute__((visibility("default"))) audio_effect_library_t AELI = {
     .tag = AUDIO_EFFECT_LIBRARY_TAG,
     .version = EFFECT_LIBRARY_API_VERSION,
-    .name = "TB710FU DiracSound placeholder",
+    .name = "TB710FU MiSound placeholder",
     .implementor = "tb710fu-hyperos",
     .create_effect = lib_create,
     .release_effect = lib_release,

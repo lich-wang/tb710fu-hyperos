@@ -8,7 +8,7 @@
                an IMiCharge that turns Xiaomi's charge protection (stop at 80 %) into Lenovo battery HAL calls
                (#207, tools/micharge/);
                Xiaomi's MiSound driving the Lenovo Dolby DAP (ro.vendor.audio.dolby.dax.support + the SELinux reads)
-               and a Dirac placeholder effect for its equalizer page (#173, tools/diracstub/);
+               and a MiSound placeholder effect for its equalizer and effect switch (#173, tools/misoundstub/);
                the Xiaomi PC engine behind WPS Office PC (chroot Linux user space + its policy, #137, tb/mslg.py);
                the backlight-to-nits map from the Lenovo product as a static overlay, which the Xiaomi automatic
                brightness ramp needs (#134, tb/brightness.py; Java, apktool, zipalign, apksigner).
@@ -768,16 +768,20 @@ def apply_dolby(img):
             f'DAP 在 {effects[0]}）')
 
 
-# MiSound's equalizer page always creates android.media.audiofx.DiracSound (uuid below) next to Dolby: every band
-# is written to both. The Lenovo vendor has no Dirac library, so the AudioEffect constructor throws and MiSound
-# does not catch it (opening 均衡器 crashes). tools/diracstub/ is that effect without Dirac: it keeps and returns
-# DiracSound's parameters and never changes the sound (MiSound never enables it; enabled it would copy its input).
-DIRAC_UUID = b'e069d9e0-8329-11df-9168-0002a5d5c51b'
-DIRAC_LIB = 'libtbdiracstub.so'
-DIRAC_DIR = '/lib64/soundfx'
-DIRAC_XML_LIB = f'        <library name="tb_dirac_stub" path="{DIRAC_LIB}"/>\n'.encode()
-DIRAC_XML_EFFECT = (b'        <!-- TB710FU: placeholder for Xiaomi DiracSound, no processing (tb710fu-hyperos #173) -->\n'
-                    b'        <effect name="tb_dirac_stub" library="tb_dirac_stub" uuid="' + DIRAC_UUID + b'"/>\n')
+# MiSound (音质音效) keeps a Xiaomi sound effect next to Dolby: its equalizer writes every band to both, and its
+# 音效选择 switch (Dolby / 小米音效 / off) turns them on and off. Which effect is picked by
+# ro.vendor.audio.soundfx.type: unset (Lenovo) gives DiracSound, whose constructor throws without the library
+# (opening 均衡器 crashes), and the switch then casts it to the MiSound helper (changing 音效选择 crashes); yupei's
+# value "mi" gives android.media.audiofx.MiSound (uuid below). The Lenovo vendor has neither library, so
+# tools/misoundstub/ is the MiSound effect without the processing: it keeps and returns MiSound's parameters and
+# never changes the sound (enabled, it copies its input). Only MiSound reads the property.
+SOUNDFX_PROP = b'ro.vendor.audio.soundfx.type'
+MISOUND_UUID = b'5b8e36a5-144a-4c38-b1d7-0002a5d5c51b'
+MISOUND_LIB = 'libtbmisoundstub.so'
+SOUNDFX_DIR = '/lib64/soundfx'
+MISOUND_XML_LIB = f'        <library name="tb_misound_stub" path="{MISOUND_LIB}"/>\n'.encode()
+MISOUND_XML_EFFECT = (b'        <!-- TB710FU: placeholder for Xiaomi MiSound, no processing (tb710fu-hyperos #173) -->\n'
+                      b'        <effect name="tb_misound_stub" library="tb_misound_stub" uuid="' + MISOUND_UUID + b'"/>\n')
 
 
 def file_label(img, path):
@@ -792,20 +796,28 @@ def file_label(img, path):
             int(re.search(r'Group:\s+(\d+)', st).group(1)), label)
 
 
-def apply_dirac_stub(img):
-    """Register the Dirac placeholder in every effects configuration that loads the Dolby DAP (#173). Every check
-    runs before the first change."""
-    path = os.path.join(TOOLS, 'diracstub', DIRAC_LIB)
+def apply_misound_stub(img):
+    """With the Dolby step applied: the MiSound placeholder in every effects configuration that loads the Dolby DAP,
+    and ro.vendor.audio.soundfx.type=mi so MiSound uses it (#173). Every check runs before the first change."""
+    path = os.path.join(TOOLS, 'misoundstub', MISOUND_LIB)
     with open(path + '.sha256') as f:
         want = f.read().split()[0]
     with open(path, 'rb') as f:
         lib = f.read()
     if hashlib.sha256(lib).hexdigest() != want:
-        raise SourceError(f'{path} 的 sha256 和 {DIRAC_LIB}.sha256 不一致')
-    target = f'{DIRAC_DIR}/{DIRAC_LIB}'
+        raise SourceError(f'{path} 的 sha256 和 {MISOUND_LIB}.sha256 不一致')
+    prop = read_regular(img, '/build.prop')
+    if prop is None:
+        return '跳过：没有 /build.prop'
+    keys = [line.partition(b'=')[0].strip() for line in prop.splitlines()]
+    if DOLBY_PROP not in keys:
+        return f'跳过：没有 {DOLBY_PROP.decode()}（杜比那一步没应用）'
+    if SOUNDFX_PROP in keys:
+        return f'跳过：vendor build.prop 已经有 {SOUNDFX_PROP.decode()}'
+    target = f'{SOUNDFX_DIR}/{MISOUND_LIB}'
     if _stat(img, target) is not None:
         return f'跳过：vendor 已经有 {target}'
-    ref = f'{DIRAC_DIR}/libswdap.so'
+    ref = f'{SOUNDFX_DIR}/libswdap.so'
     if _stat(img, ref) is None:
         return f'跳过：vendor 没有 {ref}'
     xmls = {}
@@ -813,8 +825,8 @@ def apply_dirac_stub(img):
         text = read_regular(img, p)
         if text is None or DOLBY_UUID not in text:
             continue
-        if DIRAC_UUID in text:
-            return f'跳过：{p} 里已经有 Dirac（{DIRAC_UUID.decode()}）'
+        if MISOUND_UUID in text:
+            return f'跳过：{p} 里已经有 MiSound（{MISOUND_UUID.decode()}）'
         for tag in (b'    </libraries>\n', b'    </effects>\n'):
             if text.count(tag) != 1:
                 return f'跳过：{p} 里 {tag.strip().decode()} 不是正好一个'
@@ -825,11 +837,12 @@ def apply_dirac_stub(img):
 
     add_file(img, target, lib, mode, uid, gid, label)
     for p, text in xmls.items():
-        text = text.replace(b'    </libraries>\n', DIRAC_XML_LIB + b'    </libraries>\n')
-        text = text.replace(b'    </effects>\n', DIRAC_XML_EFFECT + b'    </effects>\n')
+        text = text.replace(b'    </libraries>\n', MISOUND_XML_LIB + b'    </libraries>\n')
+        text = text.replace(b'    </effects>\n', MISOUND_XML_EFFECT + b'    </effects>\n')
         replace_file(img, p, text)
-    return f'已应用：{target}（{want[:16]}…，权限同 libswdap.so：{label}），登记到 ' + '、'.join(xmls)
-
+    replace_file(img, '/build.prop', prop + (b'' if prop.endswith(b'\n') else b'\n') + SOUNDFX_PROP + b'=mi\n')
+    return (f'已应用：{SOUNDFX_PROP.decode()}=mi，{target}（{want[:16]}…，权限同 libswdap.so：{label}），登记到 '
+            + '、'.join(xmls))
 
 def read_regular(img, path):
     """Content of a regular file in the image, None when it does not exist."""
@@ -1042,7 +1055,7 @@ def edit_vendor(src, dest, product=None):
     touch_status = apply_stub(dest, TOUCH)
     micharge_status = apply_stub(dest, MICHARGE)
     dolby_status = apply_dolby(dest)
-    dirac_status = apply_dirac_stub(dest)
+    misound_status = apply_misound_stub(dest)
     brightness_status = brightness.apply(dest, product) if product else '跳过：没给联想 product'
     df = overlay_xiaomi_displayfeature(dest, displayfeature_xiaomi())
     pc = mslg.apply(dest, displayfeature_xiaomi())
@@ -1062,7 +1075,7 @@ def edit_vendor(src, dest, product=None):
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
     return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'refresh_switch': refresh_status,
-            'mtd_stub': mtd_status, 'touch_stub': touch_status, 'micharge': micharge_status, 'dolby': dolby_status, 'dirac_stub': dirac_status,
+            'mtd_stub': mtd_status, 'touch_stub': touch_status, 'micharge': micharge_status, 'dolby': dolby_status, 'misound_stub': misound_status,
             'brightness_map': brightness_status,
             'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
             'after_sha256': hashlib.sha256(new.encode()).hexdigest(), 'displayfeature': df,
@@ -1161,8 +1174,8 @@ def report(out, res):
             print(f'vendor 充电保护 IMiCharge：{c["micharge"]}')
         if 'dolby' in c:
             print(f'vendor 杜比（小米音质音效）：{c["dolby"]}')
-        if 'dirac_stub' in c:
-            print(f'vendor Dirac 占位（音质音效均衡器）：{c["dirac_stub"]}')
+        if 'misound_stub' in c:
+            print(f'vendor MiSound 占位（音质音效的均衡器和音效选择）：{c["misound_stub"]}')
         if 'brightness_map' in c:
             print(f'vendor 亮度映射 overlay：{c["brightness_map"]}')
         df = c.get('displayfeature')
