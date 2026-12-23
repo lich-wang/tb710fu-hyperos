@@ -6,6 +6,8 @@ Every change and its reason is listed in docs/porting.md ("框架侧"). In short
               boot, the Lenovo vendor does not); Lenovo Tab Pen Plus and magnetic cover (hall_irq) key layouts
               (double tap to wake goes through the vendor touchstub, #119); services.jar patched: the refresh rate is
               capped to a rate the Lenovo panel can sense the pen at while the pen is in use (tb/penrate.py, #160);
+              the Lenovo audio HAL is told the screen orientation (ro.audio.monitorRotation + Lenovo's
+              "screen_rotation="), so it swaps left and right in upside-down landscape (tb/audiorotation.py);
               priv-app/HTMLViewer patched and re-signed: Settings' "My device" shows the Lenovo specifications
               instead of the ones Xiaomi's server has for Xiaomi Pad 8 (tb/devicespecs.py, #192)
   system_ext  miui-services.jar patched: Xiaomi eye-care settings also drive the AOSP night display; the Lenovo
@@ -30,7 +32,7 @@ import errno, glob, json, os, re, shutil, stat, subprocess, sys, tarfile, time, 
 from pathlib import Path
 from xml.dom import minidom
 
-from . import devicespecs, face, layout, micmute, miuicamera, miuiinput, miuiservices, penrate
+from . import audiorotation, devicespecs, face, layout, micmute, miuicamera, miuiinput, miuiservices, penrate
 from .vendor import DISPLAYFEATURE_VERSIONS, PEN_FEATURES
 from .backup import file_sha256
 from .sources import WORK, SourceError
@@ -385,14 +387,19 @@ def patch_device_features(path, add144):
     return nums, after
 
 
-def system_prop(lines, debug):
+def system_prop(lines, debug, rotation=False):
     out = []
+    key = audiorotation.PROP.split('=', 1)[0]
     for l in lines:
+        if rotation and l.split('=', 1)[0].strip() == key:
+            l = '# TB710FU: set below (tb/audiorotation.py)\n#' + l
         if l.startswith('media.settings.xml=/vendor/etc/media_profiles_vendor.xml'):
             l = '# TB710FU: the Lenovo vendor has no media_profiles_vendor.xml\n#' + l
         if debug and l in ('ro.adb.secure=1', 'ro.debuggable=0'):
             l = l[:-1] + ('0' if 'secure' in l else '1')
         out.append(l)
+    if rotation:
+        out += ['', '# TB710FU: tell the Lenovo audio HAL the screen orientation (tb/audiorotation.py)', audiorotation.PROP]
     if debug:
         out += ['', '# TB710FU debug build', 'persist.sys.usb.config=adb', 'persist.service.adb.enable=1']
     return out
@@ -546,6 +553,25 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     else:
         print(f'  ⚠ 用笔降刷新率补丁跳过（{pr["reason"]}）：90 / 144 Hz 下笔仍不能用', flush=True)
         changes['system'].append(f'用笔降刷新率补丁跳过：{pr["reason"]}')
+    # The Lenovo audio HAL swaps left and right in upside-down landscape when told the screen orientation: send it
+    # as the Lenovo stock AudioService does (AOSP rotation monitoring + Lenovo's "screen_rotation=")
+    print('  system：把屏幕方向告诉联想音频 HAL，倒着横拿时对调左右声道（apktool 解包 services.jar 的 dex → 补丁 → 重新打包）…', flush=True)
+    ar = audiorotation.build(sjar, sjar + '.tb710fu', os.path.join(out, 'audiorotation'))
+    if ar['patched']:
+        os.replace(sjar + '.tb710fu', sjar)
+        sfw = os.path.dirname(sjar)
+        stale = [sjar + '.fsv_meta', sjar + '.prof', sjar + '.prof.fsv_meta']
+        for arch in glob.glob(os.path.join(sfw, 'oat', '*')):
+            stale += [os.path.join(arch, f'services.{x}{m}') for x in ('odex', 'vdex', 'art') for m in ('', '.fsv_meta')]
+        ar['removed'] = sorted(os.path.relpath(f, S.root) for f in stale if os.path.isfile(f))
+        for f in stale:
+            if os.path.isfile(f):
+                os.remove(f)
+        changes['system'].append(f'framework/services.jar：屏幕旋转时照联想原厂发 screen_rotation 给音频 HAL（{ar["dex"]}）；'
+                                 f'build.prop 加 {audiorotation.PROP}' + ('，去掉旧的 ' + '、'.join(ar['removed']) if ar['removed'] else ''))
+    else:
+        print(f'  ⚠ 屏幕方向通知补丁跳过（{ar["reason"]}）：倒着横拿时左右声道是反的', flush=True)
+        changes['system'].append(f'屏幕方向通知补丁跳过：{ar["reason"]}')
     # "My device" in Settings: the Lenovo specifications instead of the ones Xiaomi's server has for Xiaomi Pad 8 (#192)
     print('  system：设置“我的设备”显示联想的规格（apktool 解包 HTMLViewer 的 dex → 补丁 → 重新打包签名）…', flush=True)
     hv = os.path.join(S.root, devicespecs.REL)
@@ -564,7 +590,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     else:
         print(f'  ⚠ 联想规格补丁跳过（{ds["reason"]}）：设置“我的设备”仍显示小米平板 8 的规格', flush=True)
         changes['system'].append(f'联想规格补丁跳过：{ds["reason"]}')
-    edit_lines(os.path.join(sysroot, 'build.prop'), lambda ls: system_prop(ls, debug))
+    edit_lines(os.path.join(sysroot, 'build.prop'), lambda ls: system_prop(ls, debug, ar['patched']))
     changes['system'].append('build.prop: media.settings.xml 注释掉' + ('；调试版 adb' if debug else ''))
     for name in KEYLAYOUTS:
         kl = 'system/usr/keylayout/' + name
@@ -742,7 +768,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
 
     # images
     res = {'xiaomi': xiaomi_dir, 'version': info['version'], 'find_device': keep_finddevice, 'debug': debug,
-           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'penrate': pr, 'devicespecs': ds,
+           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'penrate': pr, 'audiorotation': ar, 'devicespecs': ds,
            'images': {}}
     for st in (S, P) + ((E,) if e_changed else ()):
         print(f'  打包 {st.name}（EROFS lz4hc）…', flush=True)
