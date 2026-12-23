@@ -20,6 +20,7 @@
   tb710fu.py restore                   9008: write the boot chain and super back from the tablet's own backup
   tb710fu.py restore-stock             9008: back to Lenovo's stock ZUXOS 1.5.04.495 (also needs the tablet's full backup)
   tb710fu.py report                    text for the flash report issue (versions, ABL, package; read only)
+  tb710fu.py clean [--dry-run]         delete the build intermediates (work/build, unpacked Xiaomi images) once the package is built
 
 The check answers whether the tablet's bootloader (ABL) trusts the public AOSP test key, and writes the
 device profile (work/device/latest.json: slot, rollback indexes, super layout, firmware fingerprint) that
@@ -33,7 +34,7 @@ Python 3.8+, standard library only; 9008 needs bkerler/edl at sources.EDL_COMMIT
 import argparse, json, os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb import abl, backup, bootchain, check, doctor, flash, framework, lenovo, package, report, sources, stock, vendor, xiaomi  # noqa: E402
+from tb import abl, backup, bootchain, check, clean, doctor, flash, framework, lenovo, package, report, sources, stock, vendor, xiaomi  # noqa: E402
 
 
 def cmd_check(a):
@@ -209,6 +210,14 @@ def cmd_package(a):
     return 0 if package.report(out, m) else 1
 
 
+def cmd_clean(a):
+    try:
+        return 0 if clean.run(a.dry_run) else 1
+    except sources.SourceError as e:
+        print(f'\n{e}', file=sys.stderr)
+        return 1
+
+
 def cmd_abl(a):
     try:
         path, info = abl.resolve(a.source)
@@ -297,11 +306,14 @@ def main():
     d.add_argument('--verify-downloads', action='store_true', help='校验小米底包的 md5（10 GB，要一会儿）')
     d.add_argument('--loader', help='9008 firehose 加载器')
     sub.add_parser('report', help='生成刷机报告要贴的信息（原版本、ABL 状态、刷入的版本；只读，不连设备）')
+    cl = sub.add_parser('clean', help='删除构建中间产物（work/build、导入解出的小米镜像），刷机包和联想组件保留；下次构建重新生成')
+    cl.add_argument('--dry-run', action='store_true', help='只列出要删的目录和大小')
     a = ap.parse_args()
     return {'check': cmd_check, 'abl': cmd_abl, 'backup': cmd_backup, 'pull': cmd_pull, 'import': cmd_import,
             'vendor': cmd_vendor, 'framework': cmd_framework, 'bootchain': cmd_bootchain,
             'package': cmd_package, 'flash': cmd_flash, 'restore': cmd_restore, 'restore-stock': cmd_restore_stock,
             'report': lambda a: 0 if report.run() else 1,
+            'clean': cmd_clean,
             'doctor': lambda a: 0 if doctor.run(a.usb, a.verify_downloads, a.loader) else 1}[a.cmd](a)
 
 

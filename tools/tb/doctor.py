@@ -263,7 +263,8 @@ def check_disk(r):
     if free >= MIN_FREE:
         r.ok(msg)
     else:
-        r.fail(msg + f'，建议至少 {MIN_FREE >> 30} GiB', '备份 25 GB + 下载 20 GB + 构建 40 GB + 读回 11 GB，还要留余量')
+        r.fail(msg + f'，建议至少 {MIN_FREE >> 30} GiB', '备份 25 GB + 小米包 10 GB + 联想组件 15 GB + 导入 11 GB + 构建中间产物 40 GB + 刷机包 21 GB + 读回 11 GB；'
+               '构建完可以用 clean 删掉中间产物（约 50 GB）')
 
 
 # ---------------------------------------------------------------- GitHub

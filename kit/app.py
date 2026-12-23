@@ -631,7 +631,7 @@ def xiaomi_download():
     return True
 
 
-BUILD_SPACE = 80 << 30
+BUILD_SPACE = 100 << 30   # lenovo 15 + import 11 + build 41 + package 21 GB measured (#221), plus room
 BUILD_CMDS = ('pull', 'import', 'vendor', 'framework', 'bootchain', 'package')
 
 
@@ -686,7 +686,8 @@ def build(first=0):
         return False
     free = shutil.disk_usage(WORK).free
     if free < BUILD_SPACE:
-        print(f'✗ 磁盘只剩 {free / 2**30:.0f} GiB：构建大约要 {BUILD_SPACE >> 30} GiB')
+        print(f'✗ 磁盘只剩 {free / 2**30:.0f} GiB：构建大约要 {BUILD_SPACE >> 30} GiB（小米包、备份之外）。'
+              '以前构建留下的中间产物可以选 k 清理')
         return False
     steps = build_steps()
     if first == 0 and lenovo_parts():
@@ -713,6 +714,7 @@ def build(first=0):
         save_progress(i)
     save_progress(0)
     print(f'\n✅ 刷机包构建完成：{package_dir()}')
+    print('构建中间产物（约 50 GB）刷机用不到：要腾空间就选 k 清理，下次构建会重新生成')
     return True
 
 
@@ -759,6 +761,7 @@ MENU = [
     ('10', '原厂 495：B 槽也写成原厂（先做完 9 并开过机）', ['restore-stock', '--slot-b'], True, True),
     (None, '── 其它 ──', None, False, False),
     ('v', '离线核对（刷机包、备份的 sha256，不连平板）', ['verify'], False, False),
+    ('k', '清理构建中间产物（约 50 GB；刷机包、联想组件、备份保留）', ['clean'], False, False),
     ('r', '生成刷机报告信息（report，不连平板）', ['report'], False, False),
     ('a', '高级：直接输入 tb710fu.py 的参数', [], False, False),
     ('q', '退出', None, False, False),
@@ -845,6 +848,9 @@ def run_action(item):
         usb_test()
     elif argv and argv[0] in BUILD_CMDS:
         run_build_cmd(argv)
+    elif argv and argv[0] == 'clean':
+        if tool(argv) == 0 and '--dry-run' not in argv:
+            save_progress(0)        # a half-done build cannot resume from deleted intermediates
     else:
         tool(argv)
     input('\n按回车返回菜单…')
