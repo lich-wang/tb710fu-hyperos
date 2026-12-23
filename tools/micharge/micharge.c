@@ -28,6 +28,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <linux/netlink.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -210,15 +211,22 @@ static void *worker(void *unused) {
     int disabled = -1;        /* charging disabled by us, -1 = unknown */
 
     LOGI("started: charging allowed, firmware range reset until smart_chg is set");
+    /* without epoll the loop still waits on the wake fd with poll(): no uevents, but never a busy loop */
     int ep = epoll_create1(EPOLL_CLOEXEC);
     struct epoll_event ev = {.events = EPOLLIN, .data.fd = g_wake};
-    epoll_ctl(ep, EPOLL_CTL_ADD, g_wake, &ev);
-    int uevent = open_uevent();
+    if (ep >= 0 && epoll_ctl(ep, EPOLL_CTL_ADD, g_wake, &ev) < 0) {
+        LOGE("wake epoll: %s", strerror(errno));
+        close(ep);
+        ep = -1;
+    }
+    if (ep < 0)
+        LOGE("no epoll (%s): checking once a minute only", strerror(errno));
+    int uevent = ep >= 0 ? open_uevent() : -1;
     if (uevent >= 0) {
         struct epoll_event uev = {.events = EPOLLIN | EPOLLWAKEUP, .data.fd = uevent};
         if (epoll_ctl(ep, EPOLL_CTL_ADD, uevent, &uev) < 0)
             LOGE("uevent epoll: %s", strerror(errno));
-    } else {
+    } else if (ep >= 0) {
         LOGE("uevent socket: %s; checking once a minute only", strerror(errno));
     }
 
@@ -251,7 +259,24 @@ static void *worker(void *unused) {
         struct epoll_event got[2];
         /* every minute, and every 10 s while a HAL call is still failing */
         int timeout = (applied_limit == limit && disabled == want) ? 60000 : 10000;
-        int n = epoll_wait(ep, got, 2, timeout);
+        int n;
+        if (ep >= 0) {
+            n = epoll_wait(ep, got, 2, timeout);
+            if (n < 0 && errno != EINTR) {
+                LOGE("epoll_wait: %s; checking once a minute only", strerror(errno));
+                close(ep);
+                ep = -1;
+            }
+        } else {
+            struct pollfd p = {.fd = g_wake, .events = POLLIN};
+            n = poll(&p, 1, timeout);
+            if (n > 0) {
+                got[0].data.fd = g_wake;
+                n = 1;
+            } else if (n < 0 && errno != EINTR) {
+                sleep(timeout / 1000);   /* the wake fd itself is broken: still never spin */
+            }
+        }
         for (int i = 0; i < n; i++) {
             if (got[i].data.fd == g_wake) {
                 uint64_t v;
@@ -322,10 +347,11 @@ static int set_smart_chg(const char *value) {
         LOGI("smart_chg %s: not supported", value);
         return -1;
     }
+    /* value and limit together: two setters racing must not leave one's string with the other's limit */
     pthread_mutex_lock(&g_value_lock);
     snprintf(g_value, sizeof(g_value), "%s", value);
-    pthread_mutex_unlock(&g_value_lock);
     atomic_store(&g_limit, limit);
+    pthread_mutex_unlock(&g_value_lock);
     uint64_t one = 1;
     write(g_wake, &one, sizeof(one));
     LOGI("smart_chg %s: limit %d%%", value, limit);
