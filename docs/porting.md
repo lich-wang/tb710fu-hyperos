@@ -147,7 +147,8 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     电量在每次 power_supply uevent（EPOLLWAKEUP，处理完才允许休眠）和至少每分钟读一次。其它调用的回复和没有服务时一样（字符串 null、整数 -1、
     设置失败、`isFunctionSupported` 只对 `smart_chg` 为 true），system_server 不会因此走新的分支。服务以 system 跑在 `tb_micharge` 域：
     联想电池 HAL 的客户端（`hal_lenovobattery_client`）、读 uevent、`block_suspend`；`persist.vendor.smartchg=16`（yupei odm 的值）标成
-    `vendor_public_vendor_default_prop`。不开智能（夜间）保护，它要小米固件学习充电习惯。
+    `vendor_public_vendor_default_prop`。不做智慧充电保护（按充电习惯限 80%，要小米固件学习）：页面上仍会列出这一项，选了服务不接受，充电照常。
+    真机（参考平板，OS4.0.14.0）：选「电池健康保护」后联想 HAL 记 `set Battery protected : 175080`，接适配器充到 80% 停止充电（status 4），切回「正常充满」后 `set Battery Charge disabled status: 0`、`95100`，立即恢复充电。
     三个服务共用 `vendor.py` 的 `apply_stub`：所有检查在第一次写入前做完，vendor 里已有同名服务、文件、类型或属性就原样保留并说明原因。
     AOD（息屏显示）不做：屏是 LCD，联想原厂 `ro.vendor.config.lgsi.aod.support=0`。
     离线：联想 495 vendor + 小米 OS4.0.12.0 的系统侧策略用 secilc 联编通过；完整 neverallow 检查和不加时一样（原有 84 处，开机现编时跳过），没有新增。
