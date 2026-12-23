@@ -220,6 +220,11 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     由 `DisplayFeatureManagerService` 把蓝光过滤（`screen_paper_texture_level` / `screen_paper_texture_level_classic`）
     经 `ColorDisplayManager.setNightDisplayActivated` / `setNightDisplayColorTemperature` 同步到 AOSP 夜间显示；
     纸质纹理 `screen_texture_eyecare_level` 不动。
+    - 开还是关跟着小米每次交给 `setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的 `enabled`（两个方法开头各记一次），
+      不只看护眼总开关 `screen_paper_mode_enabled`：生效范围选“仅阅读类应用”时总开关一直开着，小米按前台应用的类别
+      （`handleAppCategoryChange(V4)`：阅读类 → `applyClassicEyeCare` / `applyRhythmicEyeCare`，其他 → `exitEyeCareV4`）开关效果，
+      游戏模式（`handleGameModeChange`）也直接调 `setScreenEyeCare`。原来只看总开关，进过阅读类应用后回到桌面夜间显示不关（#214）。
+      开机补的那次同步用开机前最后一次请求，还没有请求时才看总开关；
     - 同步只在 `DisplayFeatureManagerService` 收到 `PHASE_BOOT_COMPLETED`（`mBootCompleted`）后执行，并在那里补一次同步
       （开机前就开着护眼的情况）：更早的 `PHASE_SYSTEM_SERVICES_READY` 收到 `MSG_UPDATE_USERCHANGE` 时第一个用户还没启动，
       `ColorDisplayService.mCurrentUser` 仍是 `USER_NULL`，写 `Settings.Secure` 抛
@@ -235,7 +240,7 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       按 `screen_color_level` 在 DisplayTransformManager 的独立层（0x7f）放对角矩阵：暖色 = 6000K、冷色 = 7000K 的普朗克白点
       相对 6500K（线性 sRGB，最大分量归一到 1），自然 = 去掉矩阵；和夜间显示（护眼）等其他层由 AOSP 相乘。
       “智能色温调节”要色温传感器（这台平板有没有、联想 vendor 是否提供未查），不处理。
-    - 两个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的调用点、
+    - 两个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的方法开头、
       `mBootCompleted` 字段及其赋值点；
       色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段），缺失或不唯一时
       只跳过那一个，另一个照打；都跳过时 jar 原样保留。构建继续，原因写进 framework.json（`miuiservices.skipped`）；
