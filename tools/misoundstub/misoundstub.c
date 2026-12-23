@@ -235,20 +235,19 @@ static int32_t set_param(const effect_param_t *p, uint32_t cmdSize) {
     int32_t status = 0;
     pthread_mutex_lock(&gLock);
     entry_t *e = find(p->data, p->psize);
-    if (e == NULL && gCount < MAX_ENTRIES) {
-        e = &gStore[gCount++];
-        e->klen = p->psize;
-        memcpy(e->key, p->data, p->psize);
-        e->vlen = 0;
-        e->value = NULL;
-    }
-    if (e == NULL) {
+    if (e == NULL && gCount >= MAX_ENTRIES) {
         status = -ENOSPC;
     } else {
-        uint8_t *v = realloc(e->value, p->vsize);
+        /* Allocate before anything is committed: a failure keeps an existing value and adds no entry. */
+        uint8_t *v = realloc(e != NULL ? e->value : NULL, p->vsize);
         if (v == NULL) {
             status = -ENOMEM;
         } else {
+            if (e == NULL) {
+                e = &gStore[gCount++];
+                e->klen = p->psize;
+                memcpy(e->key, p->data, p->psize);
+            }
             memcpy(v, value, p->vsize);
             e->value = v;
             e->vlen = p->vsize;

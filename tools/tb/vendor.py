@@ -797,7 +797,7 @@ def file_label(img, path):
 
 
 def apply_misound_stub(img):
-    """With the Dolby step applied: the MiSound placeholder in every effects configuration that loads the Dolby DAP,
+    """With Dolby enabled (the Dolby property is true): the MiSound placeholder in every effects configuration that loads the Dolby DAP,
     and ro.vendor.audio.soundfx.type=mi so MiSound uses it (#173). Every check runs before the first change."""
     path = os.path.join(TOOLS, 'misoundstub', MISOUND_LIB)
     with open(path + '.sha256') as f:
@@ -810,8 +810,10 @@ def apply_misound_stub(img):
     if prop is None:
         return '跳过：没有 /build.prop'
     keys = [line.partition(b'=')[0].strip() for line in prop.splitlines()]
-    if DOLBY_PROP not in keys:
-        return f'跳过：没有 {DOLBY_PROP.decode()}（杜比那一步没应用）'
+    dolby = [line.partition(b'=')[2].strip() for line in prop.splitlines()
+             if line.partition(b'=')[0].strip() == DOLBY_PROP]
+    if dolby != [b'true']:
+        return f'跳过：{DOLBY_PROP.decode()} 不是 true（杜比没有启用）'
     if SOUNDFX_PROP in keys:
         return f'跳过：vendor build.prop 已经有 {SOUNDFX_PROP.decode()}'
     target = f'{SOUNDFX_DIR}/{MISOUND_LIB}'
