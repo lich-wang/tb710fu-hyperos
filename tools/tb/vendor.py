@@ -155,7 +155,8 @@ TOUCH = {
 # micharge (#207): IMiCharge V2 for Xiaomi's charge protection only. Security Center writes smart_chg =
 # (limit << 16) | 0x11 / 0x10; the service turns it into the Lenovo battery HAL calls the ZUXOS charge protection
 # uses (firmware range + charging disabled at the limit), and answers everything else like a missing service.
-# It is a Lenovo battery HAL client (vendor attribute hal_lenovobattery_client), reads power_supply uevents and
+# It is a Lenovo battery HAL client (halclientdomain + vendor attribute hal_lenovobattery_client, as
+# hal_client_domain() makes it), reads power_supply uevents and
 # keeps the tablet awake while one is handled (EPOLLWAKEUP: block_suspend). persist.vendor.smartchg=16 is the
 # yupei odm value: it makes Security Center offer "always protect (80 %)"; night protection stays off.
 MICHARGE = {
@@ -175,9 +176,10 @@ MICHARGE = {
                      '    u:object_r:tb_micharge_exec:s0'),
     'domain': 'tb_micharge',
     'platform': ('init', 'servicemanager', 'platform_app', 'system_app', 'system_server'),
-    'vendor_types': ('hal_lenovobattery_client', 'hal_lenovobattery_service'),
+    'types': ('halclientdomain', 'hal_lenovobattery_client', 'hal_lenovobattery_service'),
     'cil': stub_cil('tb_micharge', 'IMiCharge charge protection -> Lenovo battery HAL (TB710FU, tb710fu-hyperos #207)',
                     ('platform_app', 'system_app', 'system_server'),
+                    '(typeattributeset halclientdomain (tb_micharge))\n'
                     '(typeattributeset hal_lenovobattery_client (tb_micharge))\n'
                     '(allow tb_micharge self (netlink_kobject_uevent_socket (create bind read getopt setopt)))\n'
                     '(allow tb_micharge self (capability2 (block_suspend)))\n'),
@@ -783,9 +785,10 @@ def apply_stub(img, stub):
     missing = [f'{t}_{v}' for t in stub['platform'] if f'{t}_{v}'.encode() not in declared]
     if missing:
         return '跳过：平台策略里没有 ' + '、'.join(missing)
-    missing = [t for t in stub.get('vendor_types', ()) if t.encode() not in names]
+    # unversioned types and attributes the rules use (declared in the vendor policy or plat_pub_versioned.cil)
+    missing = [t for t in stub.get('types', ()) if t.encode() not in names and t.encode() not in declared]
     if missing:
-        return '跳过：vendor 策略里没有 ' + '、'.join(missing)
+        return '跳过：策略里没有 ' + '、'.join(missing)
     rules = [line.split() for line in files[PROPERTY_CONTEXTS].splitlines()
              if line.strip() and not line.lstrip().startswith(b'#')]
     for key, _, ptype, _ in stub['props']:
@@ -1027,6 +1030,8 @@ def report(out, res):
             print(f'vendor 查找设备空 IMTService：{c["mtd_stub"]}')
         if 'touch_stub' in c:
             print(f'vendor 双击亮屏 ITouchFeature：{c["touch_stub"]}')
+        if 'micharge' in c:
+            print(f'vendor 充电保护 IMiCharge：{c["micharge"]}')
         if 'brightness_map' in c:
             print(f'vendor 亮度映射 overlay：{c["brightness_map"]}')
         df = c.get('displayfeature')
