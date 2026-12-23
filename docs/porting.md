@@ -174,6 +174,19 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     耳道扫描值；耳机列表）存了再原样返回，没设过的返回 0 或 "0.0"，所有实例共用；不处理声音（启用时 `process` 原样拷贝输入）。只有音质音效读这个属性。
     选「小米音效」等于关掉杜比、不加任何音效。结构体按 AOSP `system/audio_effect.h`、`hardware/audio_effect.h` 写，静态断言固定 arm64 布局；
     平板上以 shell 加载、按 `MiSound` 的字节格式测过参数读写、两种格式的原样拷贝和叠加、存满和超长等错误请求（273 项全过）。
+  - 屏幕方向 / 左右声道：平板四个喇叭（联想 PSREF：2 个高音、2 个低音）各有一颗 Awinic aw882xx 功放（i2c 1-0034…0037），播放时四颗都启动；
+    输出流是立体声。联想音频 HAL（`audio.primary.pineapple.so` + PAL）收 AOSP 的 `rotation=<度>` 和联想自己的 `screen_rotation=<度>`
+    （都经 `AudioSystem.setParameters`）。`screen_rotation=` 交给联想加的 PAL 函数 `pal_set_degree`：只接受 0 和 180（横屏的两个方向，
+    180 让 Awinic DSP 对调左右声道，`aw_ar_dsp_write_spin`），90 / 270（竖屏）报 `screen_rotation set error`，原厂一样；
+    它记下最后的值，开始播放、换输出设备时再设一次，所以没声音时发的也不丢。联想原厂 `AudioService` 在 ZUI 功能 `ZuiChannelRotation`
+    开着时打开旋转监听（`mMonitorRotation`），`RotationHelper` 每次屏幕旋转两个都发：`publishRotation`（AOSP）和 `publishRotationEx`
+    （`screen_rotation=`，显示方向 0→270、1→0、2→90、3→180）。小米这里是 AOSP 的：只在 `ro.audio.monitorRotation=true` 时监听（没设），
+    也没有 `screen_rotation`，HAL 一直停在 0：倒着横拿时左右声道是反的。framework 步骤（`tools/tb/audiorotation.py`）照原厂做：
+    system `build.prop` 加 `ro.audio.monitorRotation=true`，`services.jar` 的 `RotationHelper.publishRotation(int)` 开头先调新类
+    `TbAudioRotation`（照联想的映射发 `screen_rotation=`，不抛异常）。真机：旋转时日志 `AudioService.RotationHelper: screen_rotation=…`，
+    横屏 `screen_rotation=0 set ok`；分声道测试音 + 麦克风录音确认两侧高音（8 kHz）、低音（1 kHz）都在响。
+  - 喇叭保护的出厂校准（`/mnt/vendor/persist/factory/audio/aw_cali.bin`，标签 `mnt_vendor_file`）音频 HAL 读不到（SELinux 拒绝，`cali_re get re from file failed`）；
+    联想原厂 vendor / system / system_ext / product 策略都没有放行这条，备份里的标签是原厂状态，推测原厂也一样，没改。
   - 自动亮度（#134）：小米 `miui-services.jar` 的 `RampRateController` 在自动模式（`auto_brightness_rate`）按尼特曲线算渐变速率，
     要用 `DisplayDeviceConfig.getNitsFromBacklight()` / `getBrightnessFromNit()` 在亮度和尼特之间换算，最后取 `MathUtils.max(速率, 1/4095)`。
     这块屏既没有带 `<screenBrightnessMap>` 的 `display_id_*.xml`，`config.xml` 的 `config_screenBrightnessNits` /
