@@ -127,8 +127,9 @@ COLOR_HELPER = '''
 .method private tb710fuSyncColorTemperature()V
     .locals 6
 
-    iget v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mColorSchemeCTLevel:I
     const/4 v5, 0x0
+{expert_hook}
+    iget v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mColorSchemeCTLevel:I
     const/4 v2, 0x1
     if-ne v0, v2, :cond_tb_ct_3
     const/16 v2, 0x10
@@ -195,6 +196,8 @@ COLOR_HELPER = '''
 .end method
 
 '''.replace('{level}', hex(COLOR_LEVEL))
+EXPERT_HOOK = '    # tb710fu expert mode hook\n'
+COLOR_HELPER = COLOR_HELPER.replace('{expert_hook}\n', EXPERT_HOOK)
 
 
 class Skip(Exception):
@@ -257,7 +260,103 @@ def patch_color(smali):
                           'DisplayFeatureManagerService;->tb710fuSyncColorTemperature()V\n', smali)
 
 
-PATCHES = (('eyecare', MARK, patch_eyecare), ('color', COLOR_MARK, patch_color))
+# Color expert mode (#220): the Xiaomi 高级模式 keeps R / G / B gains (expert_data, cookies 1..3, 50..255 on yupei)
+# and sends them to the Xiaomi display HAL (setScreenEffectInternal 26), presumably a no-op on the Lenovo display stack (not checked on the tablet).
+# With mColorSchemeModeType == 4 the color temperature helper puts diag(R, G, B) / 255 at its own level instead
+# of the warm / cool matrix; setExpertScreenMode (every expert_data change and the mode switch) syncs it.
+# Hue, saturation, value, contrast and gamma are not handled.
+EXPERT_MARK = 'tb710fuExpertRgb'
+EXPERT_CALL = ('    invoke-direct {p0}, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuExpertRgb()[F\n'
+               '    move-result-object v5\n'
+               '    if-nez v5, :goto_tb_ct\n')
+EXPERT_METHOD = '''
+
+.method private tb710fuExpertRgb()[F
+    .locals 6
+
+    iget v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mColorSchemeModeType:I
+    const/4 v2, 0x4
+    if-eq v0, v2, :cond_tb_expert
+    const/4 v0, 0x0
+    return-object v0
+    :cond_tb_expert
+    iget-object v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mContext:Landroid/content/Context;
+    invoke-direct {p0, v0}, Lcom/android/server/display/DisplayFeatureManagerService;->getExpertData(Landroid/content/Context;)Lcom/android/server/display/expertmode/ExpertData;
+    move-result-object v0
+    if-nez v0, :cond_tb_data
+    const/4 v0, 0x0
+    return-object v0
+    :cond_tb_data
+    const/16 v2, 0x10
+    new-array v5, v2, [F
+    fill-array-data v5, :array_tb_expert_identity
+{gains}    return-object v5
+
+    :array_tb_expert_identity
+    .array-data 4
+        1.0f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        1.0f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        1.0f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        1.0f
+    .end array-data
+.end method
+'''
+# cookie (ExpertData.getByCookie: 1 R, 2 G, 3 B) -> matrix index; out of 50..255 (a broken expert_data) counts as 255
+EXPERT_GAIN = '''    const/4 v1, {cookie}
+    invoke-virtual {v0, v1}, Lcom/android/server/display/expertmode/ExpertData;->getByCookie(I)I
+    move-result v2
+    const/16 v3, 0x32
+    if-lt v2, v3, :cond_tb_gain_full_{cookie}
+    const/16 v3, 0xff
+    if-le v2, v3, :cond_tb_gain_ok_{cookie}
+    :cond_tb_gain_full_{cookie}
+    const/16 v2, 0xff
+    :cond_tb_gain_ok_{cookie}
+    int-to-float v2, v2
+    const/high16 v3, 0x437f0000
+    div-float/2addr v2, v3
+    const/16 v4, {index}
+    aput v2, v5, v4
+'''
+EXPERT_METHOD = EXPERT_METHOD.replace('{gains}', ''.join(
+    EXPERT_GAIN.replace('{cookie}', str(c)).replace('{index}', hex(i)) for c, i in ((1, 0), (2, 5), (3, 10))))
+EXPERT_ENTRY = re.compile(r'^\.method private setExpertScreenMode\(\)V\n    \.locals \d+\n', re.M)
+
+
+def patch_expert(smali):
+    """Color expert mode R / G / B → the color temperature helper's matrix. Needs the color patch."""
+    if EXPERT_MARK in smali:
+        raise Skip('已经有补丁标记')
+    if smali.count(EXPERT_HOOK) != 1:
+        raise Skip('色温补丁没打上')
+    for field in ('mColorSchemeModeType:I', 'mContext:Landroid/content/Context;'):
+        if f'.field private {field}' not in smali and f'.field private final {field}' not in smali:
+            raise Skip(f'没有字段 {field}')
+    getter = ('.method private getExpertData(Landroid/content/Context;)'
+              'Lcom/android/server/display/expertmode/ExpertData;')
+    if smali.count(getter) != 1:
+        raise Skip(f'{getter} 有 {smali.count(getter)} 处（应为 1）')
+    if len(EXPERT_ENTRY.findall(smali)) != 1:
+        raise Skip(f'setExpertScreenMode()V 有 {len(EXPERT_ENTRY.findall(smali))} 处（应为 1）')
+    smali = smali.replace(EXPERT_HOOK, EXPERT_CALL, 1)
+    smali = smali.replace(getter, EXPERT_METHOD.lstrip('\n') + '\n' + getter, 1)
+    return EXPERT_ENTRY.sub(lambda m: m.group(0) + '    invoke-direct {p0}, Lcom/android/server/display/'
+                            'DisplayFeatureManagerService;->tb710fuSyncColorTemperature()V\n', smali, count=1)
+
+
+PATCHES = (('eyecare', MARK, patch_eyecare), ('color', COLOR_MARK, patch_color), ('expert', EXPERT_MARK, patch_expert))
 
 # Keyboard split-screen and maximize-window keys (#188).  A meta-less rule in miuishortcuts.xml can never work: the
 # stock KeyboardCombinationManagerStubImpl.interceptKey() returns early whenever metaState == 0, and on this tablet

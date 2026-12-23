@@ -501,12 +501,13 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
                 os.remove(f)
         ms['removed'] = gone
         what = {'eyecare': '护眼模式 → AOSP 夜间显示（#122）', 'color': '色温 → AOSP 白点矩阵（#139）',
+                'expert': '色彩高级模式 R / G / B → AOSP 矩阵（#220）',
                 'keyboardkeys': '原装键盘分屏/放大窗口键：KEYCODE_WINDOW → 原生向左分屏、'
                                 'KEYCODE_FULLSCREEN → 原生放大窗口（#188）'}
         changes['system_ext'].append('framework/miui-services.jar：' + '；'.join(what[n] for n in ms['applied'])
                                      + f'（{ms["dex"]}），去掉旧的 ' + '、'.join(gone))
     for name, why in ms['skipped'].items():
-        label = {'eyecare': '护眼模式（#122）', 'color': '色温（#139）',
+        label = {'eyecare': '护眼模式（#122）', 'color': '色温（#139）', 'expert': '色彩高级模式（#220）',
                  'keyboardkeys': '原装键盘分屏/放大窗口键（#188）'}[name]
         print(f'  ⚠ {label}补丁跳过（{why}）：这一项不起作用', flush=True)
         changes['system_ext'].append(f'{label}补丁跳过：{why}')

@@ -235,9 +235,15 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       按 `screen_color_level` 在 DisplayTransformManager 的独立层（0x7f）放对角矩阵：暖色 = 6000K、冷色 = 7000K 的普朗克白点
       相对 6500K（线性 sRGB，最大分量归一到 1），自然 = 去掉矩阵；和夜间显示（护眼）等其他层由 AOSP 相乘。
       “智能色温调节”要色温传感器（这台平板有没有、联想 vendor 是否提供未查），不处理。
+      **高级模式（#220）**：yupei 的 `device_features` 开着 `support_display_expert_mode`，色彩里的“高级模式”
+      （`mColorSchemeModeType` = 4）把 R / G / B（50..255）、色相、饱和度、明度、对比度、伽马存进 `expert_data`，
+      经小米 HAL 的 `setScreenEffectInternal(26, …)` 下发，在联想显示栈上推测不生效。补丁在色温那一层（0x7f）改放
+      `diag(R, G, B) / 255`（`tb710fuExpertRgb`，超出 50..255 的值按 255 算），`setExpertScreenMode()` 开头也同步一次（滑块每次改动、
+      切换模式都走这里），等于可以自己调色温；色相、饱和度、明度、对比度、伽马不处理。
     - 两个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的调用点、
       `mBootCompleted` 字段及其赋值点；
-      色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段），缺失或不唯一时
+      色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段；
+      高级模式：色温补丁、`getExpertData`、`setExpertScreenMode()V`、`mColorSchemeModeType` 字段），缺失或不唯一时
       只跳过那一个，另一个照打；都跳过时 jar 原样保留。构建继续，原因写进 framework.json（`miuiservices.skipped`）；
     - 去掉按旧 dex 编译的 `framework/oat/*/miui-services.{odex,vdex,art}` 和 `miui-services.jar.prof`（否则 ART 校验和不符、
       改为解释/JIT），以及这些文件和 jar 的 `.fsv_meta`（为旧文件生成的 fs-verity 元数据；没有 `.fsv_meta` 的文件是普通文件，
