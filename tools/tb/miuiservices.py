@@ -4,7 +4,9 @@ Xiaomi display kernel nodes: eye care → AOSP night display (#122), color tempe
 The HyperOS displayfeature eye care needs the Xiaomi display kernel nodes and panel LUTs, which the Lenovo
 vendor/kernel does not have. The Settings entries (screen_paper_mode / advanced_screen_paper_mode) keep their
 Xiaomi UI; this patch makes DisplayFeatureManagerService mirror the blue-light filter into the AOSP night display
-through ColorDisplayManager (ColorDisplayService applies it through the Lenovo display HAL). The level (50..255)
+through ColorDisplayManager (ColorDisplayService applies it through the Lenovo display HAL). It follows what Xiaomi
+asks setScreenEyeCare / setScreenEyeCareV4 for, not the eye care switch alone: with the effect limited to reading
+apps the switch stays on while Xiaomi turns the effect on and off per app, and so must the night display (#214). The level (50..255)
 is mapped linearly onto the device's own night display range (config_nightDisplayColorTemperatureMax..Min,
 read at run time), so the left end of the slider is the least warm tint the device allows.
 
@@ -42,6 +44,18 @@ COLOR_LEVEL = 0x7f        # DisplayTransformManager level of the color temperatu
 CLASS = 'com/android/server/display/DisplayFeatureManagerService.smali'
 HELPER = '''
 
+# What Xiaomi last asked setScreenEyeCare / setScreenEyeCareV4 for: 0 nothing yet, 1 off, 2 on (#214).
+.field private tb710fuEyeCareWanted:I
+
+.method private tb710fuEyeCareRequested(Z)V
+    .locals 1
+
+    add-int/lit8 v0, p1, 0x1
+    iput v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuEyeCareWanted:I
+    invoke-direct {p0}, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuSyncAospNightDisplay()V
+    return-void
+.end method
+
 .method private tb710fuSyncAospNightDisplay()V
     .locals 6
 
@@ -51,6 +65,15 @@ HELPER = '''
     if-nez v0, :cond_tb_booted
     return-void
     :cond_tb_booted
+
+    # Follow what Xiaomi asked for: with the effect limited to reading apps it is on only inside them, while the
+    # eye care switch (screen_paper_mode_enabled) stays on. The switch only decides before the first request.
+    iget v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuEyeCareWanted:I
+    if-eqz v0, :cond_tb_setting
+    const/4 v1, 0x1
+    if-eq v0, v1, :cond_tb_off
+    goto :cond_tb_on
+    :cond_tb_setting
 
     iget-object v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mResolver:Landroid/content/ContentResolver;
 
@@ -62,6 +85,7 @@ HELPER = '''
 
     if-eqz v0, :cond_tb_off
 
+    :cond_tb_on
     iget-object v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mResolver:Landroid/content/ContentResolver;
     const-string v1, "screen_paper_texture_level"
     const/4 v2, -0x1
@@ -203,6 +227,10 @@ class Skip(Exception):
 
 SYNC_CALL = ('    invoke-direct {p0}, Lcom/android/server/display/DisplayFeatureManagerService;'
              '->tb710fuSyncAospNightDisplay()V\n')
+# First thing in setScreenEyeCare(ZZ)V / setScreenEyeCareV4(ZZ)V, where p1 is the requested state: every caller
+# (eye care switch, reading-app scope, game mode, schedule) goes through one of the two (#214).
+REQUEST_CALL = ('    invoke-direct {p0, p1}, Lcom/android/server/display/DisplayFeatureManagerService;'
+                '->tb710fuEyeCareRequested(Z)V\n')
 
 # PHASE_BOOT_COMPLETED is the first point where the first user has been started, so ColorDisplayService knows which
 # user to write for; sync there as well for a tablet that boots with eye care already enabled.
@@ -211,8 +239,8 @@ BOOT_COMPLETED_IPUT = re.compile(r'^    iput-boolean v\d+, p0, Lcom/android/serv
 
 
 def patch_eyecare(smali):
-    """Eye care → AOSP night display: the helper, its two call sites and the PHASE_BOOT_COMPLETED sync. Skip when
-    an anchor is missing or ambiguous."""
+    """Eye care → AOSP night display: the helpers, the request hook at the start of setScreenEyeCare(V4) and the
+    PHASE_BOOT_COMPLETED sync. Skip when an anchor is missing or ambiguous."""
     if MARK in smali:
         raise Skip('已经有补丁标记')
     anchor = '.method private updatePaperMode(ZZ)V'
@@ -223,15 +251,17 @@ def patch_eyecare(smali):
     boots = BOOT_COMPLETED_IPUT.findall(smali)
     if len(boots) != 1:
         raise Skip(f'mBootCompleted 的赋值点有 {len(boots)} 处（应为 1）')
-    calls = []
-    for call in ('setScreenEyeCare(ZZ)V', 'setScreenEyeCareV4(ZZ)V'):
-        old = f'    invoke-direct {{p0, p1, p2}}, Lcom/android/server/display/DisplayFeatureManagerService;->{call}\n'
-        if smali.count(old) != 1:
-            raise Skip(f'{call} 的调用点有 {smali.count(old)} 处（应为 1）')
-        calls.append(old)
+    entries = []
+    for name in ('setScreenEyeCare(ZZ)V', 'setScreenEyeCareV4(ZZ)V'):
+        entry = re.compile(r'^\.method private ' + re.escape(name) + r'\n    \.locals \d+\n'
+                           r'(?:    \.param p\d+[^\n]*\n(?:    \.end param\n)?)*', re.M)
+        found = entry.findall(smali)
+        if len(found) != 1:
+            raise Skip(f'{name} 有 {len(found)} 处（应为 1）')
+        entries.append(entry)
     smali = smali.replace(anchor, HELPER + anchor, 1)
-    for old in calls:
-        smali = smali.replace(old, old + SYNC_CALL, 1)
+    for entry in entries:
+        smali = entry.sub(lambda m: m.group(0) + REQUEST_CALL, smali, count=1)
     return BOOT_COMPLETED_IPUT.sub(lambda m: m.group(0) + SYNC_CALL, smali)
 
 
@@ -257,7 +287,142 @@ def patch_color(smali):
                           'DisplayFeatureManagerService;->tb710fuSyncColorTemperature()V\n', smali)
 
 
-PATCHES = (('eyecare', MARK, patch_eyecare), ('color', COLOR_MARK, patch_color))
+# Color expert mode (#226, part of #220): yupei's Settings shows no 高级模式 entry (simplified color modes), but the 高级模式 page of
+# com.xiaomi.misettings (miui.intent.action.SCREEN_EXPERT) is there and works: every R / G / B slider move calls
+# setScreenEffect(26, value, cookie 1..3) and stores expert_data, without switching screen_optimize_mode. Mode 26 goes
+# to the Xiaomi display HAL, which the Lenovo display stack does not apply. Hook setScreenEffectInternal (the binder
+# call, setExpertScreenMode and the other internal callers all go through it): on mode 26 with cookie 1..3 remember
+# the value and put diag(R, G, B) / 255 at its own DisplayTransformManager level (multiplied with the warm / cool
+# matrix and night display by AOSP). After every handleScreenSchemeChange (boot, user switch) it is rebuilt from
+# expert_data. Values outside 50..254 count as 255 (no change); hue, saturation, value, contrast and gamma are not
+# handled.
+EXPERT_MARK = 'tb710fuSyncExpertRgb'
+EXPERT_LEVEL = 0x7e
+EXPERT_HELPER = '''.field private tb710fuExpertGain:[I
+
+.method private tb710fuOnScreenEffect(III)V
+    .locals 2
+
+    const/16 v0, 0x1a
+    if-ne p1, v0, :cond_tb_ret
+    const/4 v0, 0x1
+    if-lt p3, v0, :cond_tb_ret
+    const/4 v0, 0x3
+    if-gt p3, v0, :cond_tb_ret
+    iget-object v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuExpertGain:[I
+    if-nez v0, :cond_tb_have
+    const/4 v1, 0x4
+    new-array v0, v1, [I
+    iput-object v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuExpertGain:[I
+    :cond_tb_have
+    aput p2, v0, p3
+    invoke-direct {p0}, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuSyncExpertRgb()V
+    :cond_tb_ret
+    return-void
+.end method
+
+.method private tb710fuSyncExpertRgb()V
+    .locals 7
+
+    iget-object v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mContext:Landroid/content/Context;
+    invoke-direct {p0, v0}, Lcom/android/server/display/DisplayFeatureManagerService;->getExpertData(Landroid/content/Context;)Lcom/android/server/display/expertmode/ExpertData;
+    move-result-object v6
+    iget-object v4, p0, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuExpertGain:[I
+    const/16 v2, 0x10
+    new-array v5, v2, [F
+    fill-array-data v5, :array_tb_expert_identity
+    const/4 v3, 0x0
+{gains}
+    const/4 v5, 0x0
+    if-eqz v3, :cond_tb_apply
+    move-object v5, v0
+    :cond_tb_apply
+    const-class v0, Lcom/android/server/display/color/DisplayTransformManager;
+    invoke-static {v0}, Lcom/android/server/LocalServices;->getService(Ljava/lang/Class;)Ljava/lang/Object;
+    move-result-object v0
+    if-eqz v0, :cond_tb_expert_end
+    check-cast v0, Lcom/android/server/display/color/DisplayTransformManager;
+    const/16 v1, {level}
+    invoke-virtual {v0, v1, v5}, Lcom/android/server/display/color/DisplayTransformManager;->setColorMatrix(I[F)V
+    :cond_tb_expert_end
+    return-void
+
+    :array_tb_expert_identity
+    .array-data 4
+        1.0f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        1.0f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        1.0f
+        0.0f
+        0.0f
+        0.0f
+        0.0f
+        1.0f
+    .end array-data
+.end method
+
+'''
+# One channel: the last value set through mode 26 (cookie c), else expert_data; 50..254 scales the diagonal entry,
+# anything else leaves it at 1.0.  v3 counts the scaled channels; v5 is the matrix, moved to v0 before the apply.
+EXPERT_GAIN = '''    const/4 v1, {cookie}
+    const/4 v2, 0x0
+    if-eqz v4, :cond_tb_db_{cookie}
+    aget v2, v4, v1
+    :cond_tb_db_{cookie}
+    if-nez v2, :cond_tb_got_{cookie}
+    if-eqz v6, :cond_tb_got_{cookie}
+    invoke-virtual {v6, v1}, Lcom/android/server/display/expertmode/ExpertData;->getByCookie(I)I
+    move-result v2
+    :cond_tb_got_{cookie}
+    const/16 v1, 0x32
+    if-lt v2, v1, :cond_tb_skip_{cookie}
+    const/16 v1, 0xff
+    if-ge v2, v1, :cond_tb_skip_{cookie}
+    add-int/lit8 v3, v3, 0x1
+    int-to-float v2, v2
+    const/high16 v1, 0x437f0000
+    div-float/2addr v2, v1
+    const/16 v1, {index}
+    aput v2, v5, v1
+    :cond_tb_skip_{cookie}
+'''
+EXPERT_HELPER = EXPERT_HELPER.replace('{level}', hex(EXPERT_LEVEL)).replace('{gains}', ''.join(
+    EXPERT_GAIN.replace('{cookie}', str(c)).replace('{index}', hex(i)) for c, i in ((1, 0), (2, 5), (3, 10)))
+    + '    move-object v0, v5\n')
+EXPERT_ENTRY = re.compile(r'^\.method private setScreenEffectInternal\(III\)V\n    \.locals \d+\n'
+                          r'(?:    \.param p\d+, .*\n)*', re.M)
+
+
+def patch_expert(smali):
+    """Color expert mode R / G / B (mode 26, cookies 1..3) → its own AOSP display matrix level."""
+    if EXPERT_MARK in smali:
+        raise Skip('已经有补丁标记')
+    for field in ('mContext:Landroid/content/Context;',):
+        if f'.field private {field}' not in smali and f'.field private final {field}' not in smali:
+            raise Skip(f'没有字段 {field}')
+    getter = ('.method private getExpertData(Landroid/content/Context;)'
+              'Lcom/android/server/display/expertmode/ExpertData;')
+    if smali.count(getter) != 1:
+        raise Skip(f'{getter} 有 {smali.count(getter)} 处（应为 1）')
+    if len(EXPERT_ENTRY.findall(smali)) != 1:
+        raise Skip(f'setScreenEffectInternal(III)V 有 {len(EXPERT_ENTRY.findall(smali))} 处（应为 1）')
+    if not COLOR_CALL.search(smali):
+        raise Skip('找不到 handleScreenSchemeChange 的调用点')
+    smali = EXPERT_ENTRY.sub(lambda m: m.group(0) + '    invoke-direct {p0, p1, p2, p3}, Lcom/android/server/display/'
+                             'DisplayFeatureManagerService;->tb710fuOnScreenEffect(III)V\n', smali, count=1)
+    smali = COLOR_CALL.sub(lambda m: m.group(0) + '    invoke-direct {p0}, Lcom/android/server/display/'
+                           'DisplayFeatureManagerService;->tb710fuSyncExpertRgb()V\n', smali)
+    return smali.replace(getter, EXPERT_HELPER + getter, 1)
+
+
+PATCHES = (('eyecare', MARK, patch_eyecare), ('color', COLOR_MARK, patch_color), ('expert', EXPERT_MARK, patch_expert))
 
 # Keyboard split-screen and maximize-window keys (#188).  A meta-less rule in miuishortcuts.xml can never work: the
 # stock KeyboardCombinationManagerStubImpl.interceptKey() returns early whenever metaState == 0, and on this tablet
