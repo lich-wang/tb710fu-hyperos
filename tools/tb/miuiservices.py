@@ -127,9 +127,8 @@ COLOR_HELPER = '''
 .method private tb710fuSyncColorTemperature()V
     .locals 6
 
-    const/4 v5, 0x0
-{expert_hook}
     iget v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mColorSchemeCTLevel:I
+    const/4 v5, 0x0
     const/4 v2, 0x1
     if-ne v0, v2, :cond_tb_ct_3
     const/16 v2, 0x10
@@ -196,8 +195,6 @@ COLOR_HELPER = '''
 .end method
 
 '''.replace('{level}', hex(COLOR_LEVEL))
-EXPERT_HOOK = '    # tb710fu expert mode hook\n'
-COLOR_HELPER = COLOR_HELPER.replace('{expert_hook}\n', EXPERT_HOOK)
 
 
 class Skip(Exception):
@@ -260,37 +257,65 @@ def patch_color(smali):
                           'DisplayFeatureManagerService;->tb710fuSyncColorTemperature()V\n', smali)
 
 
-# Color expert mode (#220): the Xiaomi 高级模式 keeps R / G / B gains (expert_data, cookies 1..3, 50..255 on yupei)
-# and sends them to the Xiaomi display HAL (setScreenEffectInternal 26), presumably a no-op on the Lenovo display stack (not checked on the tablet).
-# With mColorSchemeModeType == 4 the color temperature helper puts diag(R, G, B) / 255 at its own level instead
-# of the warm / cool matrix; setExpertScreenMode (every expert_data change and the mode switch) syncs it.
-# Hue, saturation, value, contrast and gamma are not handled.
-EXPERT_MARK = 'tb710fuExpertRgb'
-EXPERT_CALL = ('    invoke-direct {p0}, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuExpertRgb()[F\n'
-               '    move-result-object v5\n'
-               '    if-nez v5, :goto_tb_ct\n')
-EXPERT_METHOD = '''
+# Color expert mode (#220): yupei's Settings shows no 高级模式 entry (simplified color modes), but the 高级模式 page of
+# com.xiaomi.misettings (miui.intent.action.SCREEN_EXPERT) is there and works: every R / G / B slider move calls
+# setScreenEffect(26, value, cookie 1..3) and stores expert_data, without switching screen_optimize_mode. Mode 26 goes
+# to the Xiaomi display HAL, which the Lenovo display stack does not apply. Hook setScreenEffectInternal (the binder
+# call, setExpertScreenMode and the other internal callers all go through it): on mode 26 with cookie 1..3 remember
+# the value and put diag(R, G, B) / 255 at its own DisplayTransformManager level (multiplied with the warm / cool
+# matrix and night display by AOSP). After every handleScreenSchemeChange (boot, user switch) it is rebuilt from
+# expert_data. Values outside 50..254 count as 255 (no change); hue, saturation, value, contrast and gamma are not
+# handled.
+EXPERT_MARK = 'tb710fuSyncExpertRgb'
+EXPERT_LEVEL = 0x7e
+EXPERT_HELPER = '''.field private tb710fuExpertGain:[I
 
-.method private tb710fuExpertRgb()[F
-    .locals 6
+.method private tb710fuOnScreenEffect(III)V
+    .locals 2
 
-    iget v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mColorSchemeModeType:I
-    const/4 v2, 0x4
-    if-eq v0, v2, :cond_tb_expert
-    const/4 v0, 0x0
-    return-object v0
-    :cond_tb_expert
+    const/16 v0, 0x1a
+    if-ne p1, v0, :cond_tb_ret
+    const/4 v0, 0x1
+    if-lt p3, v0, :cond_tb_ret
+    const/4 v0, 0x3
+    if-gt p3, v0, :cond_tb_ret
+    iget-object v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuExpertGain:[I
+    if-nez v0, :cond_tb_have
+    const/4 v1, 0x4
+    new-array v0, v1, [I
+    iput-object v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuExpertGain:[I
+    :cond_tb_have
+    aput p2, v0, p3
+    invoke-direct {p0}, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuSyncExpertRgb()V
+    :cond_tb_ret
+    return-void
+.end method
+
+.method private tb710fuSyncExpertRgb()V
+    .locals 7
+
     iget-object v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->mContext:Landroid/content/Context;
     invoke-direct {p0, v0}, Lcom/android/server/display/DisplayFeatureManagerService;->getExpertData(Landroid/content/Context;)Lcom/android/server/display/expertmode/ExpertData;
-    move-result-object v0
-    if-nez v0, :cond_tb_data
-    const/4 v0, 0x0
-    return-object v0
-    :cond_tb_data
+    move-result-object v6
+    iget-object v4, p0, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuExpertGain:[I
     const/16 v2, 0x10
     new-array v5, v2, [F
     fill-array-data v5, :array_tb_expert_identity
-{gains}    return-object v5
+    const/4 v3, 0x0
+{gains}
+    const/4 v5, 0x0
+    if-eqz v3, :cond_tb_apply
+    move-object v5, v0
+    :cond_tb_apply
+    const-class v0, Lcom/android/server/display/color/DisplayTransformManager;
+    invoke-static {v0}, Lcom/android/server/LocalServices;->getService(Ljava/lang/Class;)Ljava/lang/Object;
+    move-result-object v0
+    if-eqz v0, :cond_tb_expert_end
+    check-cast v0, Lcom/android/server/display/color/DisplayTransformManager;
+    const/16 v1, {level}
+    invoke-virtual {v0, v1, v5}, Lcom/android/server/display/color/DisplayTransformManager;->setColorMatrix(I[F)V
+    :cond_tb_expert_end
+    return-void
 
     :array_tb_expert_identity
     .array-data 4
@@ -312,36 +337,44 @@ EXPERT_METHOD = '''
         1.0f
     .end array-data
 .end method
+
 '''
-# cookie (ExpertData.getByCookie: 1 R, 2 G, 3 B) -> matrix index; out of 50..255 (a broken expert_data) counts as 255
+# One channel: the last value set through mode 26 (cookie c), else expert_data; 50..254 scales the diagonal entry,
+# anything else leaves it at 1.0.  v3 counts the scaled channels; v5 is the matrix, moved to v0 before the apply.
 EXPERT_GAIN = '''    const/4 v1, {cookie}
-    invoke-virtual {v0, v1}, Lcom/android/server/display/expertmode/ExpertData;->getByCookie(I)I
+    const/4 v2, 0x0
+    if-eqz v4, :cond_tb_db_{cookie}
+    aget v2, v4, v1
+    :cond_tb_db_{cookie}
+    if-nez v2, :cond_tb_got_{cookie}
+    if-eqz v6, :cond_tb_got_{cookie}
+    invoke-virtual {v6, v1}, Lcom/android/server/display/expertmode/ExpertData;->getByCookie(I)I
     move-result v2
-    const/16 v3, 0x32
-    if-lt v2, v3, :cond_tb_gain_full_{cookie}
-    const/16 v3, 0xff
-    if-le v2, v3, :cond_tb_gain_ok_{cookie}
-    :cond_tb_gain_full_{cookie}
-    const/16 v2, 0xff
-    :cond_tb_gain_ok_{cookie}
+    :cond_tb_got_{cookie}
+    const/16 v1, 0x32
+    if-lt v2, v1, :cond_tb_skip_{cookie}
+    const/16 v1, 0xff
+    if-ge v2, v1, :cond_tb_skip_{cookie}
+    add-int/lit8 v3, v3, 0x1
     int-to-float v2, v2
-    const/high16 v3, 0x437f0000
-    div-float/2addr v2, v3
-    const/16 v4, {index}
-    aput v2, v5, v4
+    const/high16 v1, 0x437f0000
+    div-float/2addr v2, v1
+    const/16 v1, {index}
+    aput v2, v5, v1
+    :cond_tb_skip_{cookie}
 '''
-EXPERT_METHOD = EXPERT_METHOD.replace('{gains}', ''.join(
-    EXPERT_GAIN.replace('{cookie}', str(c)).replace('{index}', hex(i)) for c, i in ((1, 0), (2, 5), (3, 10))))
-EXPERT_ENTRY = re.compile(r'^\.method private setExpertScreenMode\(\)V\n    \.locals \d+\n', re.M)
+EXPERT_HELPER = EXPERT_HELPER.replace('{level}', hex(EXPERT_LEVEL)).replace('{gains}', ''.join(
+    EXPERT_GAIN.replace('{cookie}', str(c)).replace('{index}', hex(i)) for c, i in ((1, 0), (2, 5), (3, 10)))
+    + '    move-object v0, v5\n')
+EXPERT_ENTRY = re.compile(r'^\.method private setScreenEffectInternal\(III\)V\n    \.locals \d+\n'
+                          r'(?:    \.param p\d+, .*\n)*', re.M)
 
 
 def patch_expert(smali):
-    """Color expert mode R / G / B → the color temperature helper's matrix. Needs the color patch."""
+    """Color expert mode R / G / B (mode 26, cookies 1..3) → its own AOSP display matrix level."""
     if EXPERT_MARK in smali:
         raise Skip('已经有补丁标记')
-    if smali.count(EXPERT_HOOK) != 1:
-        raise Skip('色温补丁没打上')
-    for field in ('mColorSchemeModeType:I', 'mContext:Landroid/content/Context;'):
+    for field in ('mContext:Landroid/content/Context;',):
         if f'.field private {field}' not in smali and f'.field private final {field}' not in smali:
             raise Skip(f'没有字段 {field}')
     getter = ('.method private getExpertData(Landroid/content/Context;)'
@@ -349,11 +382,14 @@ def patch_expert(smali):
     if smali.count(getter) != 1:
         raise Skip(f'{getter} 有 {smali.count(getter)} 处（应为 1）')
     if len(EXPERT_ENTRY.findall(smali)) != 1:
-        raise Skip(f'setExpertScreenMode()V 有 {len(EXPERT_ENTRY.findall(smali))} 处（应为 1）')
-    smali = smali.replace(EXPERT_HOOK, EXPERT_CALL, 1)
-    smali = smali.replace(getter, EXPERT_METHOD.lstrip('\n') + '\n' + getter, 1)
-    return EXPERT_ENTRY.sub(lambda m: m.group(0) + '    invoke-direct {p0}, Lcom/android/server/display/'
-                            'DisplayFeatureManagerService;->tb710fuSyncColorTemperature()V\n', smali, count=1)
+        raise Skip(f'setScreenEffectInternal(III)V 有 {len(EXPERT_ENTRY.findall(smali))} 处（应为 1）')
+    if not COLOR_CALL.search(smali):
+        raise Skip('找不到 handleScreenSchemeChange 的调用点')
+    smali = EXPERT_ENTRY.sub(lambda m: m.group(0) + '    invoke-direct {p0, p1, p2, p3}, Lcom/android/server/display/'
+                             'DisplayFeatureManagerService;->tb710fuOnScreenEffect(III)V\n', smali, count=1)
+    smali = COLOR_CALL.sub(lambda m: m.group(0) + '    invoke-direct {p0}, Lcom/android/server/display/'
+                           'DisplayFeatureManagerService;->tb710fuSyncExpertRgb()V\n', smali)
+    return smali.replace(getter, EXPERT_HELPER + getter, 1)
 
 
 PATCHES = (('eyecare', MARK, patch_eyecare), ('color', COLOR_MARK, patch_color), ('expert', EXPERT_MARK, patch_expert))
