@@ -7,6 +7,8 @@
                Xiaomi's double tap to wake switch to the Lenovo touch driver (#119, tools/touchstub/);
                an IMiCharge that turns Xiaomi's charge protection (stop at 80 %) into Lenovo battery HAL calls
                (#207, tools/micharge/);
+               Xiaomi's MiSound driving the Lenovo Dolby DAP (ro.vendor.audio.dolby.dax.support + the SELinux reads)
+               and a MiSound placeholder effect for its equalizer and effect switch (#173, tools/misoundstub/);
                the Xiaomi PC engine behind WPS Office PC (chroot Linux user space + its policy, #137, tb/mslg.py);
                the backlight-to-nits map from the Lenovo product as a static overlay, which the Xiaomi automatic
                brightness ramp needs (#134, tb/brightness.py; Java, apktool, zipalign, apksigner).
@@ -706,6 +708,144 @@ def apply_refresh_switch(img):
     return '已应用：' + '、'.join(path for path, _ in additions)
 
 
+# Dolby (#173). The Lenovo vendor keeps its whole DAX3 stack (libswdap, DMS, /etc/dolby/dax-default.xml), but the
+# Lenovo Dolby app that drove it lived in system/product and is gone. Xiaomi drives the same effect (UUID
+# 9d4921da-…, DAX3 parameters, the same Dolby device ids) from MiSound and system_server's DolbyEffectController;
+# both only turn on when ro.vendor.audio.dolby.dax.support is true and they can read vendor_audio_prop, which the
+# Lenovo policy only grants to audio domains. Without it MiSound sees no supported effect and crashes (#173).
+DOLBY_PROP = b'ro.vendor.audio.dolby.dax.support'
+DOLBY_UUID = b'9d4921da-8225-4f29-aefa-39537a04bcaa'
+DOLBY_EFFECTS = ('/etc/audio/sku_pineapple/audio_effects.xml', '/etc/audio_effects.xml')
+DOLBY_TUNING = '/etc/dolby/dax-default.xml'
+# the platform domains yupei's vendor policy lets read vendor_audio_prop and that the tablet's log shows denied
+DOLBY_READERS = ('bluetooth', 'bootanim', 'platform_app', 'priv_app', 'system_app', 'system_server')
+
+
+def apply_dolby(img):
+    """Let Xiaomi's MiSound / DolbyEffectController drive the Lenovo Dolby DAP (#173). Every check runs before
+    the first change."""
+    files = {}
+    for path in ('/build.prop', SEPOLICY, PLAT_PUB, SEPOLICY_VERS, PROPERTY_CONTEXTS, DOLBY_TUNING):
+        files[path] = read_regular(img, path)
+        if files[path] is None:
+            return f'跳过：没有 {path}'
+    props = [line.partition(b'=') for line in files['/build.prop'].splitlines()]
+    if [v.strip() for k, _, v in props if k.strip() == b'ro.product.vendor.device'] != [b'TB710FU']:
+        return '跳过：vendor 机型不匹配或不唯一'
+    if any(k.strip() == DOLBY_PROP for k, _, _ in props):
+        return f'跳过：vendor build.prop 已经有 {DOLBY_PROP.decode()}'
+    effects = [p for p in DOLBY_EFFECTS if (read_regular(img, p) or b'').find(DOLBY_UUID) >= 0]
+    if not effects:
+        return '跳过：音效配置里没有杜比 DAP（' + DOLBY_UUID.decode() + '）'
+    if b'default_internal_speaker' not in files[DOLBY_TUNING]:
+        return f'跳过：{DOLBY_TUNING} 里没有小米用的设备名 default_internal_speaker'
+    rules = [line.split() for line in files[PROPERTY_CONTEXTS].splitlines()
+             if line.strip() and not line.lstrip().startswith(b'#')]
+    match = [r for r in rules if DOLBY_PROP.startswith(r[0]) and (r[0] == DOLBY_PROP or r[2:3] != [b'exact'])]
+    best = max(match, key=lambda r: len(r[0]), default=None)
+    if not best or best[0] != b'ro.vendor.audio.' or best[1] != b'u:object_r:vendor_audio_prop:s0':
+        return '跳过：ro.vendor.audio. 没有映射到 vendor_audio_prop'
+    names = set(re.findall(rb'\((?:type|typeattribute) (\S+)\)', files[SEPOLICY]))
+    if b'vendor_audio_prop' not in names:
+        return '跳过：vendor 策略里没有 vendor_audio_prop'
+    vers = files[SEPOLICY_VERS].strip().decode()
+    if not re.fullmatch(r'\d+\.\d+|\d{6}', vers):
+        return f'跳过：看不懂策略版本 {vers!r}'
+    v = vers.replace('.', '_')
+    declared = set(re.findall(rb'\(typeattribute (\S+)\)', files[PLAT_PUB]))
+    missing = [f'{t}_{v}' for t in DOLBY_READERS if f'{t}_{v}'.encode() not in declared]
+    if missing:
+        return '跳过：平台策略里没有 ' + '、'.join(missing)
+
+    allows = [f'(allow {t}_{v} vendor_audio_prop (file (read getattr map open)))' for t in DOLBY_READERS]
+    allows = [a for a in allows if a.encode() not in files[SEPOLICY]]
+    cil = '; Xiaomi MiSound / DolbyEffectController read ro.vendor.audio.* (TB710FU, tb710fu-hyperos #173)\n'
+    for path, add in (('/build.prop', DOLBY_PROP + b'=true\n'),
+                      (SEPOLICY, (cil + '\n'.join(allows) + '\n').encode())):
+        original = files[path]
+        replace_file(img, path, original + (b'' if original.endswith(b'\n') else b'\n') + add)
+    return (f'已应用：{DOLBY_PROP.decode()}=true，SELinux {len(allows)} 条（策略版本 {vers}；'
+            f'DAP 在 {effects[0]}）')
+
+
+# MiSound (音质音效) keeps a Xiaomi sound effect next to Dolby: its equalizer writes every band to both, and its
+# 音效选择 switch (Dolby / 小米音效 / off) turns them on and off. Which effect is picked by
+# ro.vendor.audio.soundfx.type: unset (Lenovo) gives DiracSound, whose constructor throws without the library
+# (opening 均衡器 crashes), and the switch then casts it to the MiSound helper (changing 音效选择 crashes); yupei's
+# value "mi" gives android.media.audiofx.MiSound (uuid below). The Lenovo vendor has neither library, so
+# tools/misoundstub/ is the MiSound effect without the processing: it keeps and returns MiSound's parameters and
+# never changes the sound (enabled, it copies its input). Only MiSound reads the property.
+SOUNDFX_PROP = b'ro.vendor.audio.soundfx.type'
+MISOUND_UUID = b'5b8e36a5-144a-4c38-b1d7-0002a5d5c51b'
+MISOUND_LIB = 'libtbmisoundstub.so'
+SOUNDFX_DIR = '/lib64/soundfx'
+MISOUND_XML_LIB = f'        <library name="tb_misound_stub" path="{MISOUND_LIB}"/>\n'.encode()
+MISOUND_XML_EFFECT = (b'        <!-- TB710FU: placeholder for Xiaomi MiSound, no processing (tb710fu-hyperos #173) -->\n'
+                      b'        <effect name="tb_misound_stub" library="tb_misound_stub" uuid="' + MISOUND_UUID + b'"/>\n')
+
+
+def file_label(img, path):
+    """(mode, uid, gid, SELinux label) of a file in the image."""
+    st = debugfs(img, f'stat {path}')
+    with tempfile.TemporaryDirectory() as t:
+        ea = os.path.join(t, 'ea')
+        debugfs(img, f'ea_get -f {ea} {path} security.selinux')
+        with open(ea, 'rb') as f:
+            label = f.read().rstrip(b'\0').decode()
+    return (int(re.search(r'Mode:\s+0?([0-7]+)', st).group(1), 8), int(re.search(r'User:\s+(\d+)', st).group(1)),
+            int(re.search(r'Group:\s+(\d+)', st).group(1)), label)
+
+
+def apply_misound_stub(img):
+    """With Dolby enabled (the Dolby property is true): the MiSound placeholder in every effects configuration that loads the Dolby DAP,
+    and ro.vendor.audio.soundfx.type=mi so MiSound uses it (#173). Every check runs before the first change."""
+    path = os.path.join(TOOLS, 'misoundstub', MISOUND_LIB)
+    with open(path + '.sha256') as f:
+        want = f.read().split()[0]
+    with open(path, 'rb') as f:
+        lib = f.read()
+    if hashlib.sha256(lib).hexdigest() != want:
+        raise SourceError(f'{path} 的 sha256 和 {MISOUND_LIB}.sha256 不一致')
+    prop = read_regular(img, '/build.prop')
+    if prop is None:
+        return '跳过：没有 /build.prop'
+    keys = [line.partition(b'=')[0].strip() for line in prop.splitlines()]
+    dolby = [line.partition(b'=')[2].strip() for line in prop.splitlines()
+             if line.partition(b'=')[0].strip() == DOLBY_PROP]
+    if dolby != [b'true']:
+        return f'跳过：{DOLBY_PROP.decode()} 不是 true（杜比没有启用）'
+    if SOUNDFX_PROP in keys:
+        return f'跳过：vendor build.prop 已经有 {SOUNDFX_PROP.decode()}'
+    target = f'{SOUNDFX_DIR}/{MISOUND_LIB}'
+    if _stat(img, target) is not None:
+        return f'跳过：vendor 已经有 {target}'
+    ref = f'{SOUNDFX_DIR}/libswdap.so'
+    if _stat(img, ref) is None:
+        return f'跳过：vendor 没有 {ref}'
+    xmls = {}
+    for p in DOLBY_EFFECTS:
+        text = read_regular(img, p)
+        if text is None or DOLBY_UUID not in text:
+            continue
+        if MISOUND_UUID in text:
+            return f'跳过：{p} 里已经有 MiSound（{MISOUND_UUID.decode()}）'
+        for tag in (b'    </libraries>\n', b'    </effects>\n'):
+            if text.count(tag) != 1:
+                return f'跳过：{p} 里 {tag.strip().decode()} 不是正好一个'
+        xmls[p] = text
+    if not xmls:
+        return '跳过：音效配置里没有杜比 DAP（' + DOLBY_UUID.decode() + '）'
+    mode, uid, gid, label = file_label(img, ref)
+
+    add_file(img, target, lib, mode, uid, gid, label)
+    for p, text in xmls.items():
+        text = text.replace(b'    </libraries>\n', MISOUND_XML_LIB + b'    </libraries>\n')
+        text = text.replace(b'    </effects>\n', MISOUND_XML_EFFECT + b'    </effects>\n')
+        replace_file(img, p, text)
+    replace_file(img, '/build.prop', prop + (b'' if prop.endswith(b'\n') else b'\n') + SOUNDFX_PROP + b'=mi\n')
+    return (f'已应用：{SOUNDFX_PROP.decode()}=mi，{target}（{want[:16]}…，权限同 libswdap.so：{label}），登记到 '
+            + '、'.join(xmls))
+
 def read_regular(img, path):
     """Content of a regular file in the image, None when it does not exist."""
     info = debugfs(img, f'stat {path}', missing_ok=path)
@@ -916,6 +1056,8 @@ def edit_vendor(src, dest, product=None):
     mtd_status = apply_stub(dest, MTD)
     touch_status = apply_stub(dest, TOUCH)
     micharge_status = apply_stub(dest, MICHARGE)
+    dolby_status = apply_dolby(dest)
+    misound_status = apply_misound_stub(dest)
     brightness_status = brightness.apply(dest, product) if product else '跳过：没给联想 product'
     df = overlay_xiaomi_displayfeature(dest, displayfeature_xiaomi())
     pc = mslg.apply(dest, displayfeature_xiaomi())
@@ -935,7 +1077,7 @@ def edit_vendor(src, dest, product=None):
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
     return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'refresh_switch': refresh_status,
-            'mtd_stub': mtd_status, 'touch_stub': touch_status, 'micharge': micharge_status,
+            'mtd_stub': mtd_status, 'touch_stub': touch_status, 'micharge': micharge_status, 'dolby': dolby_status, 'misound_stub': misound_status,
             'brightness_map': brightness_status,
             'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
             'after_sha256': hashlib.sha256(new.encode()).hexdigest(), 'displayfeature': df,
@@ -1032,6 +1174,10 @@ def report(out, res):
             print(f'vendor 双击亮屏 ITouchFeature：{c["touch_stub"]}')
         if 'micharge' in c:
             print(f'vendor 充电保护 IMiCharge：{c["micharge"]}')
+        if 'dolby' in c:
+            print(f'vendor 杜比（小米音质音效）：{c["dolby"]}')
+        if 'misound_stub' in c:
+            print(f'vendor MiSound 占位（音质音效的均衡器和音效选择）：{c["misound_stub"]}')
         if 'brightness_map' in c:
             print(f'vendor 亮度映射 overlay：{c["brightness_map"]}')
         df = c.get('displayfeature')

@@ -152,6 +152,28 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     三个服务共用 `vendor.py` 的 `apply_stub`：所有检查在第一次写入前做完，vendor 里已有同名服务、文件、类型或属性就原样保留并说明原因。
     AOD（息屏显示）不做：屏是 LCD，联想原厂 `ro.vendor.config.lgsi.aod.support=0`。
     离线：联想 495 vendor + 小米 OS4.0.12.0 的系统侧策略用 secilc 联编通过；完整 neverallow 检查和不加时一样（原有 84 处，开机现编时跳过），没有新增。
+  - 杜比 / 音质音效（#173）：联想 vendor 的杜比 DAX3 整套都在（`soundfx/libswdap.so`，效果 UUID `9d4921da-8225-4f29-aefa-39537a04bcaa`；
+    DMS `vendor.dolby.hardware.dms@2.0-service`；调音 `/vendor/etc/dolby/dax-default.xml`），驱动它的联想杜比应用在 system/product 里，被小米系统换掉了。
+    小米 yupei 的杜比也是 DAX3、同一个效果 UUID，没有单独的杜比应用：音质音效（`com.miui.misound`）用 DAX 参数（5 = 设置，`0` 开关、`0x0A000000` 配置档、
+    `0x01000000` 配置档参数）直接驱动，system_server 的 `DolbyEffectController`（miui-services）按外放/耳机/蓝牙/USB 用参数 4 选调音设备
+    （`default_internal_speaker`、`default_headphone`、`default_bluetooth`、`default_usb`，联想的 `dax-default.xml` 里也是这些名字）。
+    两边都只在 `ro.vendor.audio.dolby.dax.support=true` 时启用，而联想策略只让音频进程读 `vendor_audio_prop`：音质音效读不到任何音效开关，
+    「音效模式」下拉框被删掉后又去读它的值，打开就崩（`h.i.M0` 的 NPE）。vendor 步骤加 `ro.vendor.audio.dolby.dax.support=true`（`ro.vendor.audio.` 前缀
+    本来就标成 `vendor_audio_prop`），并照 yupei 让 bluetooth、bootanim、platform_app、priv_app、system_app、system_server 读 `vendor_audio_prop`
+    （联编 neverallow 与不加时相同，84 处）；不给第三方应用读，不改联想的调音文件。
+    平板上只读核对过：shell 建的 DAP 认 DAX 参数（9 个配置档，参数 4 返回 0，DMS 随即下发外放调音参数）。
+    配置档编号两边不同：小米界面的「智能 / 影院 / 音乐 / 人声」是 0、1、2、8，联想文件里 0–2 相同，8 是 Game、Voice 在 3
+    （这台平板的音质音效页面不显示这几个选项，走不到）。
+    真机（参考平板）：开机时小米 audioserver 打开 DAP（`dolbySetupDaxEffect(): set dolby enable: 1`），音质音效打开显示「杜比全景声」。
+    音质音效还要一个小米音效：均衡器每个频段同时写杜比和它，「音效选择」（杜比 / 小米音效 / 关）开关它们。用哪个由 `ro.vendor.audio.soundfx.type` 决定：
+    不设（联想）是 Dirac（`android.media.audiofx.DiracSound`），联想没有它的库，构造抛异常、没人接，点「均衡器」就崩；而「音效选择」的处理函数不管设置，
+    直接把它当成 `MiSoundUtils` 用，换任何一项都崩（`ClassCastException: d0.f cannot be cast to d0.d`）。设成 yupei 的 `mi` 用 `android.media.audiofx.MiSound`
+    （`5b8e36a5-144a-4c38-b1d7-0002a5d5c51b`），联想也没有，`MiSoundUtils` 构造时吞掉异常、之后用空对象，主页面打开就崩。
+    所以 vendor 在杜比那一步之后加 `ro.vendor.audio.soundfx.type=mi` 和一个占位音效 `tools/misoundstub/`（`/vendor/lib64/soundfx/libtbmisoundstub.so`，
+    登记进有杜比 DAP 的 `audio_effects.xml`，权限和标签同 `libswdap.so`）：MiSound 设的参数（整数 id；`{id, 序号}` 的小数字符串或字节，如频段电平、
+    耳道扫描值；耳机列表）存了再原样返回，没设过的返回 0 或 "0.0"，所有实例共用；不处理声音（启用时 `process` 原样拷贝输入）。只有音质音效读这个属性。
+    选「小米音效」等于关掉杜比、不加任何音效。结构体按 AOSP `system/audio_effect.h`、`hardware/audio_effect.h` 写，静态断言固定 arm64 布局；
+    平板上以 shell 加载、按 `MiSound` 的字节格式测过参数读写、两种格式的原样拷贝和叠加、存满和超长等错误请求（273 项全过）。
   - 屏幕方向 / 左右声道：平板四个喇叭（联想 PSREF：2 个高音、2 个低音）各有一颗 Awinic aw882xx 功放（i2c 1-0034…0037），播放时四颗都启动；
     输出流是立体声。联想音频 HAL（`audio.primary.pineapple.so` + PAL）收 AOSP 的 `rotation=<度>` 和联想自己的 `screen_rotation=<度>`
     （都经 `AudioSystem.setParameters`）。`screen_rotation=` 交给联想加的 PAL 函数 `pal_set_degree`：只接受 0 和 180（横屏的两个方向，
@@ -220,6 +242,11 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
     由 `DisplayFeatureManagerService` 把蓝光过滤（`screen_paper_texture_level` / `screen_paper_texture_level_classic`）
     经 `ColorDisplayManager.setNightDisplayActivated` / `setNightDisplayColorTemperature` 同步到 AOSP 夜间显示；
     纸质纹理 `screen_texture_eyecare_level` 不动。
+    - 开还是关跟着小米每次交给 `setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的 `enabled`（两个方法开头各记一次），
+      不只看护眼总开关 `screen_paper_mode_enabled`：生效范围选“仅阅读类应用”时总开关一直开着，小米按前台应用的类别
+      （`handleAppCategoryChange(V4)`：阅读类 → `applyClassicEyeCare` / `applyRhythmicEyeCare`，其他 → `exitEyeCareV4`）开关效果，
+      游戏模式（`handleGameModeChange`）也直接调 `setScreenEyeCare`。原来只看总开关，进过阅读类应用后回到桌面夜间显示不关（#214）。
+      开机补的那次同步用开机前最后一次请求，还没有请求时才看总开关；
     - 同步只在 `DisplayFeatureManagerService` 收到 `PHASE_BOOT_COMPLETED`（`mBootCompleted`）后执行，并在那里补一次同步
       （开机前就开着护眼的情况）：更早的 `PHASE_SYSTEM_SERVICES_READY` 收到 `MSG_UPDATE_USERCHANGE` 时第一个用户还没启动，
       `ColorDisplayService.mCurrentUser` 仍是 `USER_NULL`，写 `Settings.Secure` 抛
@@ -235,10 +262,19 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       按 `screen_color_level` 在 DisplayTransformManager 的独立层（0x7f）放对角矩阵：暖色 = 6000K、冷色 = 7000K 的普朗克白点
       相对 6500K（线性 sRGB，最大分量归一到 1），自然 = 去掉矩阵；和夜间显示（护眼）等其他层由 AOSP 相乘。
       “智能色温调节”要色温传感器（这台平板有没有、联想 vendor 是否提供未查），不处理。
-    - 两个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的调用点、
+      **高级模式 R / G / B（#226）**：yupei 设置的“色彩风格”是简化色彩模式（专业原色 / 生动），不加“高级模式”入口；但
+      `com.xiaomi.misettings` 的高级模式页（`miui.intent.action.SCREEN_EXPERT`）还在，拖 R / G / B 滑块时直接调
+      `setScreenEffect(26, 值, 通道 1..3)` 并存 `expert_data`，不切换 `screen_optimize_mode`；26 号效果交给小米 HAL，联想显示栈上不生效。
+      补丁挂在 `setScreenEffectInternal(III)V` 开头（binder 调用、`setExpertScreenMode` 等都经过它）：26 号、通道 1..3 时记下数值，
+      在 DisplayTransformManager 的独立层（0x7e）放 `diag(R, G, B) / 255`，和色温、夜间显示的矩阵由 AOSP 相乘；
+      每次 `handleScreenSchemeChange` 之后（开机、切换用户）按 `expert_data` 重建。50..254 之外的值当 255（不变）；
+      色相、饱和度、明度、对比度、伽马不处理。只让 R / G / B 通道生效：#220 要的连续色温滑块和设置里的入口没有做。
+    - 三个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的方法开头、
       `mBootCompleted` 字段及其赋值点；
-      色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段），缺失或不唯一时
-      只跳过那一个，另一个照打；都跳过时 jar 原样保留。构建继续，原因写进 framework.json（`miuiservices.skipped`）；
+      色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段；
+      高级模式：`setScreenEffectInternal(III)V`、`getExpertData`、`mContext` 字段，以及 `handleScreenSchemeChange(Z)V` 的调用点）。
+      方法和字段缺失或不唯一、调用点一个都没有时，只跳过那一个，其余照打（调用点有多处时每处都插同步，不算不唯一）；
+      都跳过时 jar 原样保留。构建继续，原因写进 framework.json（`miuiservices.skipped`）；
     - 去掉按旧 dex 编译的 `framework/oat/*/miui-services.{odex,vdex,art}` 和 `miui-services.jar.prof`（否则 ART 校验和不符、
       改为解释/JIT），以及这些文件和 jar 的 `.fsv_meta`（为旧文件生成的 fs-verity 元数据；没有 `.fsv_meta` 的文件是普通文件，
       product 里的文件都没有）；
