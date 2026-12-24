@@ -287,7 +287,7 @@ def patch_color(smali):
                           'DisplayFeatureManagerService;->tb710fuSyncColorTemperature()V\n', smali)
 
 
-# Color expert mode (#220): yupei's Settings shows no 高级模式 entry (simplified color modes), but the 高级模式 page of
+# Color expert mode (#226, part of #220): yupei's Settings shows no 高级模式 entry (simplified color modes), but the 高级模式 page of
 # com.xiaomi.misettings (miui.intent.action.SCREEN_EXPERT) is there and works: every R / G / B slider move calls
 # setScreenEffect(26, value, cookie 1..3) and stores expert_data, without switching screen_optimize_mode. Mode 26 goes
 # to the Xiaomi display HAL, which the Lenovo display stack does not apply. Hook setScreenEffectInternal (the binder

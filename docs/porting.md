@@ -240,18 +240,19 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       按 `screen_color_level` 在 DisplayTransformManager 的独立层（0x7f）放对角矩阵：暖色 = 6000K、冷色 = 7000K 的普朗克白点
       相对 6500K（线性 sRGB，最大分量归一到 1），自然 = 去掉矩阵；和夜间显示（护眼）等其他层由 AOSP 相乘。
       “智能色温调节”要色温传感器（这台平板有没有、联想 vendor 是否提供未查），不处理。
-      **高级模式（#220）**：yupei 设置的“色彩风格”是简化色彩模式（专业原色 / 生动），不加“高级模式”入口；但
+      **高级模式 R / G / B（#226）**：yupei 设置的“色彩风格”是简化色彩模式（专业原色 / 生动），不加“高级模式”入口；但
       `com.xiaomi.misettings` 的高级模式页（`miui.intent.action.SCREEN_EXPERT`）还在，拖 R / G / B 滑块时直接调
       `setScreenEffect(26, 值, 通道 1..3)` 并存 `expert_data`，不切换 `screen_optimize_mode`；26 号效果交给小米 HAL，联想显示栈上不生效。
       补丁挂在 `setScreenEffectInternal(III)V` 开头（binder 调用、`setExpertScreenMode` 等都经过它）：26 号、通道 1..3 时记下数值，
       在 DisplayTransformManager 的独立层（0x7e）放 `diag(R, G, B) / 255`，和色温、夜间显示的矩阵由 AOSP 相乘；
       每次 `handleScreenSchemeChange` 之后（开机、切换用户）按 `expert_data` 重建。50..254 之外的值当 255（不变）；
-      色相、饱和度、明度、对比度、伽马不处理。
-    - 两个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的方法开头、
+      色相、饱和度、明度、对比度、伽马不处理。只让 R / G / B 通道生效：#220 要的连续色温滑块和设置里的入口没有做。
+    - 三个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的方法开头、
       `mBootCompleted` 字段及其赋值点；
       色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段；
-      高级模式：`setScreenEffectInternal(III)V`、`getExpertData`、`handleScreenSchemeChange(Z)V` 的调用点、`mContext` 字段），缺失或不唯一时
-      只跳过那一个，另一个照打；都跳过时 jar 原样保留。构建继续，原因写进 framework.json（`miuiservices.skipped`）；
+      高级模式：`setScreenEffectInternal(III)V`、`getExpertData`、`mContext` 字段，以及 `handleScreenSchemeChange(Z)V` 的调用点）。
+      方法和字段缺失或不唯一、调用点一个都没有时，只跳过那一个，其余照打（调用点有多处时每处都插同步，不算不唯一）；
+      都跳过时 jar 原样保留。构建继续，原因写进 framework.json（`miuiservices.skipped`）；
     - 去掉按旧 dex 编译的 `framework/oat/*/miui-services.{odex,vdex,art}` 和 `miui-services.jar.prof`（否则 ART 校验和不符、
       改为解释/JIT），以及这些文件和 jar 的 `.fsv_meta`（为旧文件生成的 fs-verity 元数据；没有 `.fsv_meta` 的文件是普通文件，
       product 里的文件都没有）；
