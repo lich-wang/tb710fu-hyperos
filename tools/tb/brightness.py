@@ -43,12 +43,12 @@ class QualifiedArraysError(SourceError):
     """Raised when an overlay defines the brightness arrays inside a qualified res/ folder (e.g. values-night)."""
 
 
-def _manifest(priority=DEFAULT_PRIORITY, package=PACKAGE):
+def _manifest(priority=DEFAULT_PRIORITY, package=PACKAGE, target='android'):
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         f'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}">\n'
         '    <application android:hasCode="false"/>\n'
-        f'    <overlay android:isStatic="true" android:priority="{priority}" android:targetPackage="android"/>\n'
+        f'    <overlay android:isStatic="true" android:priority="{priority}" android:targetPackage="{target}"/>\n'
         '</manifest>\n'
     )
 APKTOOL_YML = f'''version: 3.0.3
@@ -273,10 +273,11 @@ def lenovo_arrays(product_img, work):
 
 # ---------------------------------------------------------------- the overlay
 
-def package_overlay(name, package, values, work, priority=DEFAULT_PRIORITY, what='overlay'):
-    """Signed static overlay APK (path) targeting android with the given res/values/<file> contents. The zip is
-    written with fixed timestamps and stored entries before zipalign / apksigner, so the result depends only on
-    apktool's aapt2 and the inputs. Also used by tb/micmute.py (#171)."""
+def package_overlay(name, package, values, work, priority=DEFAULT_PRIORITY, what='overlay', target='android'):
+    """Signed static overlay APK (path) targeting `target` (default android) with the given res/values/<file>
+    contents. The zip is written with fixed timestamps and stored entries before zipalign / apksigner, so the
+    result depends only on apktool's aapt2 and the inputs. Also used by tb/micmute.py (#171) and
+    tb/aikeyzh.py (#188)."""
     t = miuicamera.tools()
     for n in ('testkey.pk8', 'testkey.x509.pem'):
         if not os.path.isfile(os.path.join(miuicamera.KEY_DIR, n)):
@@ -284,7 +285,7 @@ def package_overlay(name, package, values, work, priority=DEFAULT_PRIORITY, what
     src = os.path.join(work, 'overlay')
     os.makedirs(os.path.join(src, 'res', 'values'))
     with open(os.path.join(src, 'AndroidManifest.xml'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write(_manifest(priority, package))
+        f.write(_manifest(priority, package, target))
     with open(os.path.join(src, 'apktool.yml'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(APKTOOL_YML.replace(f'apkFileName: {NAME}.apk', f'apkFileName: {name}.apk'))
     for fn, xml in values.items():

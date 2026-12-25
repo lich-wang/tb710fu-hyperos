@@ -114,6 +114,8 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
 
 AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` = 690）。`MI_AI` 是本版本框架 KeyEvent 认的符号名，handler 是小米 `MiuiKeyShortcutRuleManager` 的 `MiAiKeyRule`：走 `ShortCutActionsUtils.launchVoiceAssistant` 启动 `com.miui.voiceassist/.VoiceService`，不是联想原厂的私有 507。小米平板 8 的 `device_features` 没打开 `input_shortcut_support_ai_key`，`MiuiKeyShortcutRuleManager.SUPPORT_AI_KEY_FUNCTION` 为 false 时会跳过配置里已有的 690 single-key 规则；所以 `framework` 同时在 `product/etc/cust_features/device_features.xml` 和 `CustFeatureResolveHelper` 读取的 `/mi_ext/product/etc/cust_features/device_features.xml` 覆盖文件里把该特性设为 true。默认单击行为是小米原生的 `launch_ai_memory`（小爱记忆），长按默认 `launch_voice_note`（语音笔记）。`framework.py` 的 `EXTRA_KEYS` 增加 `('0x0c0398', 'MI_AI')`，特性开关与手写笔 MIPP 覆盖分别校验、分别记录结果：AI 项无效只跳过 AI 键，不影响原有手写笔配置写入（#188）。
 
+开启 `input_shortcut_support_ai_key` 后，设置里会露出小米原生 AI 键设置页（`com.miui.securitycore` 的 `GestureShortcutAiKeySettingsActivity`）。`OS4.0.14.0.XPZCNXM` 的 `product/app/SecurityCoreAdd/SecurityCoreAdd.apk` 把这些页面的字符串资源（`gesture_shortcut_ai_key_*`）留成了占位符 `a`/`a1`…，而原厂 `MiuiSecurityCoreOverlay.apk` 只有 dimen/drawable/raw、没有文字翻译。`framework` 因此再加一个静态 product overlay `TB710FUAIKeyChineseOverlay.apk`（`tools/tb/aikeyzh.py`，priority 2000，target `com.miui.securitycore`），只覆盖设置页可见的中文标签（AI键 / 短按 / 长按 / 超级小爱记忆 / 语音笔记等）。设置应用里那一行入口的文字是它自己的 `com.android.settings:string/ai_key_settings`（同样是占位符 `a`），所以另有一个 `TB710FUAIKeySettingsChineseOverlay.apk`（target `com.android.settings`，priority 2000）把它改成 `AI键`。两者都复用 `brightness.package_overlay` 的签名打包，只改文字资源，不改 SecurityCoreAdd.apk 或 Settings.apk。
+
 ## 下一步
 
 - **#6（vendor/odm）✅**：`tb710fu.py vendor`。

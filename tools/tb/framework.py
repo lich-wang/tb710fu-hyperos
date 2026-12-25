@@ -34,7 +34,7 @@ import errno, glob, json, os, re, shutil, stat, subprocess, sys, tarfile, time, 
 from pathlib import Path
 from xml.dom import minidom
 
-from . import audiorotation, devicespecs, face, keyboardled, layout, micmute, miuicamera, miuiinput, miuiservices, penrate
+from . import aikeyzh, audiorotation, devicespecs, face, keyboardled, layout, micmute, miuicamera, miuiinput, miuiservices, penrate
 from .vendor import DISPLAYFEATURE_VERSIONS, PEN_FEATURES
 from .backup import file_sha256
 from .sources import WORK, SourceError
@@ -825,6 +825,21 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     P.add(micmute.APK, meta['product']['overlay/NcmTetheringResCommon_Sys.apk'], 0o100644)
     changes['product'].append(f'{micmute.APK}：config_supportsMicToggle=true（照联想原厂），键盘麦克风静音键由 AOSP 切换麦克风隐私开关并提示'
                               + ''.join(f'；{n}' for n in mic_notes) + '（#171）')
+    # Enabling input_shortcut_support_ai_key also exposes HyperOS's native AI-key settings page. The official
+    # SecurityCoreAdd.apk in the yupei image ships placeholder labels ("a", "a1", ...) for that page and its
+    # MiuiSecurityCoreOverlay.apk has no string translations; add a zh-CN string overlay of our own (#188).
+    print('  AI 键设置页：中文标签 overlay…', flush=True)
+    rmtree(os.path.join(out, 'aikeyzh'))
+    with open(os.path.join(P.root, aikeyzh.APK), 'wb') as f:
+        f.write(aikeyzh.build(os.path.join(out, 'aikeyzh')))
+    P.add(aikeyzh.APK, meta['product']['overlay/NcmTetheringResCommon_Sys.apk'], 0o100644)
+    changes['product'].append(f'{aikeyzh.APK}：AI 键设置页的 zh-CN 标签（替换官方占位符 a/a1…，#188）')
+    print('  设置里的 AI 键入口标签 overlay…', flush=True)
+    rmtree(os.path.join(out, 'aikeyzh-settings'))
+    with open(os.path.join(P.root, aikeyzh.SETTINGS_APK), 'wb') as f:
+        f.write(aikeyzh.build_settings(os.path.join(out, 'aikeyzh-settings')))
+    P.add(aikeyzh.SETTINGS_APK, meta['product']['overlay/NcmTetheringResCommon_Sys.apk'], 0o100644)
+    changes['product'].append(f'{aikeyzh.SETTINGS_APK}：设置应用的 AI 键入口标签（替换官方占位符 a，#188）')
     cam_dir = os.path.join(P.root, 'priv-app', 'MiuiCamera')
     cam = os.path.join(cam_dir, 'MiuiCamera.apk')
     if not os.path.isfile(cam):
@@ -866,6 +881,9 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     # images
     res = {'xiaomi': xiaomi_dir, 'version': info['version'], 'find_device': keep_finddevice, 'debug': debug,
            'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'penrate': pr, 'audiorotation': ar, 'keyboardled': led, 'devicespecs': ds,
+           'aikeyzh': {'apk': aikeyzh.APK, 'target': aikeyzh.TARGET, 'strings': len(aikeyzh.LABELS),
+                       'settings_apk': aikeyzh.SETTINGS_APK, 'settings_target': aikeyzh.SETTINGS_TARGET,
+                       'settings_strings': len(aikeyzh.SETTINGS_LABELS)},
            'images': {}}
     for st in (S, P) + ((E,) if e_changed else ()):
         print(f'  打包 {st.name}（EROFS lz4hc）…', flush=True)
