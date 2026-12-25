@@ -295,16 +295,32 @@ def patch_color(smali):
 # the value and put diag(R, G, B) / 255 at its own DisplayTransformManager level (multiplied with the warm / cool
 # matrix and night display by AOSP). After every handleScreenSchemeChange (boot, user switch) it is rebuilt from
 # expert_data. Values outside 50..254 count as 255 (no change); hue, saturation, value, contrast and gamma are not
-# handled.
+# handled. 恢复默认 (RestoreExpertPreference) sends a single setScreenEffect(26, 0, 9) and then writes the defaults
+# straight into expert_data without further calls, so cookie 9 resets all three remembered channels to 255 (#228).
 EXPERT_MARK = 'tb710fuSyncExpertRgb'
 EXPERT_LEVEL = 0x7e
 EXPERT_HELPER = '''.field private tb710fuExpertGain:[I
 
 .method private tb710fuOnScreenEffect(III)V
-    .locals 2
+    .locals 3
 
     const/16 v0, 0x1a
     if-ne p1, v0, :cond_tb_ret
+    const/16 v0, 0x9
+    if-ne p3, v0, :cond_tb_channel
+    const/4 v0, 0x4
+    new-array v0, v0, [I
+    const/16 v1, 0xff
+    const/4 v2, 0x1
+    aput v1, v0, v2
+    const/4 v2, 0x2
+    aput v1, v0, v2
+    const/4 v2, 0x3
+    aput v1, v0, v2
+    iput-object v0, p0, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuExpertGain:[I
+    invoke-direct {p0}, Lcom/android/server/display/DisplayFeatureManagerService;->tb710fuSyncExpertRgb()V
+    return-void
+    :cond_tb_channel
     const/4 v0, 0x1
     if-lt p3, v0, :cond_tb_ret
     const/4 v0, 0x3

@@ -268,7 +268,9 @@ product 侧的其他改动（`pagesize.max`、`lcd_density`、device_features、
       补丁挂在 `setScreenEffectInternal(III)V` 开头（binder 调用、`setExpertScreenMode` 等都经过它）：26 号、通道 1..3 时记下数值，
       在 DisplayTransformManager 的独立层（0x7e）放 `diag(R, G, B) / 255`，和色温、夜间显示的矩阵由 AOSP 相乘；
       每次 `handleScreenSchemeChange` 之后（开机、切换用户）按 `expert_data` 重建。50..254 之外的值当 255（不变）；
-      色相、饱和度、明度、对比度、伽马不处理。只让 R / G / B 通道生效：#220 要的连续色温滑块和设置里的入口没有做。
+      色相、饱和度、明度、对比度、伽马不处理。页面上的「恢复默认」只发一次 `setScreenEffect(26, 0, 9)`，之后把默认值直接写进
+      `expert_data`、不再逐个通道调用，所以通道 9 时把三个通道记下的数值都设为 255（#228）；「撤销本次修改」逐个通道调用，不用特殊处理。
+      只让 R / G / B 通道生效：#220 要的连续色温滑块和设置里的入口没有做。
     - 三个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的方法开头、
       `mBootCompleted` 字段及其赋值点；
       色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段；
