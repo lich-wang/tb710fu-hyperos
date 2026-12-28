@@ -129,7 +129,8 @@ MTD = {
     'props': (),
 }
 # touchstub (#119): ITouchFeature for Xiaomi's "double tap to wake" switch, written to the Lenovo touch
-# driver's /proc/gesture_control. The node is root-owned (init may not chown /proc files), so the service runs
+# driver's /proc/gesture_control, and (#246) the game booster's touch game mode, written to /proc/game_mode
+# (both are plain proc files, no genfs label of their own). The node is root-owned (init may not chown /proc files), so the service runs
 # as root in its own domain, allowed to write proc files only. ro.vendor.touchfeature.type bit 0 tells the
 # framework (TouchWakeUpFeatureManager) the HAL supports double tap; it is labelled with the QTI public vendor
 # property type, which system_server and the Settings app can read.

@@ -146,6 +146,11 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
     做法同上）：只实现双击这一项，写 `/proc/gesture_control` 的 `1`/`0` 并能读回；其它 setter 返回 -1，getter 返回 0、空串或 4 个 0
     （Java 端 `getModeValue` 按 4 个 int 读），回调只登记不调用。服务以 root 跑在自己的域 `tb_touchstub`，策略只多一条写 proc 文件；
     `ro.vendor.touchfeature.type=1` 标成 `vendor_public_vendor_default_prop`（QTI 公开的 vendor 属性，system_server 和设置能读）。
+  - 游戏触控模式（#246）：安全中心的游戏加速经 `miui.util.ITouchFeature.setTouchMode(TOUCH_GAME_MODE=0, 1/0)` 发给同一个 HAL；
+    联想原厂 ZUXOS 的 `ZuiModeManagerService.setTouchWorkMode` 在游戏开始 / 结束时往联想触摸驱动的 `/proc/game_mode` 写 `1`/`0`
+    （lwky 旧包的 rc 也把小米「高触控采样率」接到这个节点）。touchstub 把模式 0 也接到 `/proc/game_mode`，读写方式同双击；
+    这个节点和 `/proc/gesture_control` 一样是普通 proc 文件，策略不用改。驱动里游戏模式具体改了什么（采样率、防误触）没核对；
+    安全中心「高级设置」里的跟手度、灵敏度等是模式 10000 以后的项，仍返回 -1。真机未测
   - 充电保护（#207）：安全中心（MIUISecurityCenterPad）的「始终充电保护」只在 `persist.vendor.smartchg` 第 4 位（16）为 1 时出现，
     开启时经 `miui.util.IMiCharge.setMiChargePath("smart_chg", (80 << 16) | 0x11)` 发给 `vendor.xiaomi.hardware.micharge.IMiCharge/default`（AIDL V2），
     关闭写 `0x10`；小米的 HAL 写小米充电驱动，联想 vendor 两者都没有。联想原厂的充电保护（ZUXOS 设置）在 system_server 里调联想电池 HAL

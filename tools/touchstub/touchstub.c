@@ -5,10 +5,15 @@
  * calls ITouchFeature.setModeValue(touchId 0, TOUCH_DOUBLETAP_MODE 14, 1/0). The Lenovo vendor has no such
  * HAL; its touch driver takes the same switch through /proc/gesture_control, which only root can write.
  *
- * This service implements ITouchFeature V1 for that one mode and answers every other call at once:
+ * Game mode (#246): Security Center's game booster sends ITouchFeature.setTouchMode(TOUCH_GAME_MODE 0, 1/0).
+ * The Lenovo driver's game mode is /proc/game_mode (0 / 1), which the ZUXOS ZuiModeManagerService writes when a
+ * game starts / stops; init hands it to system, root here as well.
+ *
+ * This service implements ITouchFeature V1 for those two modes and answers every other call at once:
  *   - setModeValue(0, 14, v)  -> writes "1" / "0" to /proc/gesture_control, returns 0 (-1 on error)
- *   - getModeCurValue(0, 14)  -> the value read back from /proc/gesture_control (-1 on error)
- *   - modeReset(0, 14)        -> writes "0"
+ *   - setModeValue(0, 0, v)   -> writes "1" / "0" to /proc/game_mode
+ *   - getModeCurValue(0, m)   -> the value read back from that node (-1 on error)
+ *   - modeReset(0, m)         -> writes "0"
  *   - other setters           -> -1 (not supported)
  *   - other getters           -> 0, "" or four zeros (getModeValue: the Java client reads exactly 4 ints)
  *   - callbacks               -> accepted and never called
@@ -53,11 +58,20 @@ enum {
 };
 
 #define TOUCH_DOUBLETAP_MODE 14
+#define TOUCH_GAME_MODE 0
 #define GESTURE_NODE "/proc/gesture_control"
+#define GAME_NODE "/proc/game_mode"
 
-static int read_gesture(void) {
+/* The Lenovo driver node for a mode of touch 0, NULL when the mode is not supported. */
+static const char *node_for(int32_t touch, int32_t mode) {
+    if (touch != 0)
+        return NULL;
+    return mode == TOUCH_DOUBLETAP_MODE ? GESTURE_NODE : mode == TOUCH_GAME_MODE ? GAME_NODE : NULL;
+}
+
+static int read_node(const char *node) {
     char buf[8] = {0};
-    int fd = open(GESTURE_NODE, O_RDONLY | O_CLOEXEC);
+    int fd = open(node, O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return -1;
     ssize_t n = read(fd, buf, sizeof(buf) - 1);
@@ -67,17 +81,17 @@ static int read_gesture(void) {
     return buf[0] == '1' ? 1 : buf[0] == '0' ? 0 : -1;
 }
 
-static int write_gesture(int on) {
-    int fd = open(GESTURE_NODE, O_WRONLY | O_CLOEXEC);
+static int write_node(const char *node, int on) {
+    int fd = open(node, O_WRONLY | O_CLOEXEC);
     if (fd < 0) {
-        fprintf(stderr, "touchstub: open %s: %s\n", GESTURE_NODE, strerror(errno));
+        fprintf(stderr, "touchstub: open %s: %s\n", node, strerror(errno));
         return -1;
     }
     ssize_t n = write(fd, on ? "1" : "0", 1);
     int saved = errno;
     close(fd);
     if (n != 1) {
-        fprintf(stderr, "touchstub: write %s: %s\n", GESTURE_NODE, strerror(saved));
+        fprintf(stderr, "touchstub: write %s: %s\n", node, strerror(saved));
         return -1;
     }
     return 0;
@@ -126,23 +140,19 @@ static binder_status_t on_transact(AIBinder *binder, transaction_code_t code, co
     case SET_MODE_VALUE:
         if ((st = read_two(in, &touch, &mode)) != STATUS_OK || (st = AParcel_readInt32(in, &value)) != STATUS_OK)
             return st;
-        if (touch == 0 && mode == TOUCH_DOUBLETAP_MODE)
-            return reply_int(out, write_gesture(value != 0));
-        return reply_int(out, -1);
+        return reply_int(out, node_for(touch, mode) ? write_node(node_for(touch, mode), value != 0) : -1);
     case MODE_RESET:
         if ((st = read_two(in, &touch, &mode)) != STATUS_OK)
             return st;
-        if (touch == 0 && mode == TOUCH_DOUBLETAP_MODE)
-            return reply_int(out, write_gesture(0));
-        return reply_int(out, -1);
+        return reply_int(out, node_for(touch, mode) ? write_node(node_for(touch, mode), 0) : -1);
     case GET_MODE_CUR_VALUE:
         if ((st = read_two(in, &touch, &mode)) != STATUS_OK)
             return st;
-        return reply_int(out, touch == 0 && mode == TOUCH_DOUBLETAP_MODE ? read_gesture() : 0);
+        return reply_int(out, node_for(touch, mode) ? read_node(node_for(touch, mode)) : 0);
     case GET_MODE_MAX_VALUE:
         if ((st = read_two(in, &touch, &mode)) != STATUS_OK)
             return st;
-        return reply_int(out, touch == 0 && mode == TOUCH_DOUBLETAP_MODE ? 1 : 0);
+        return reply_int(out, node_for(touch, mode) ? 1 : 0);
     case GET_MODE_DEFAULT_VALUE:
     case GET_MODE_MIN_VALUE:
         return reply_int(out, 0);
