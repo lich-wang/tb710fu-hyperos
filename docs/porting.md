@@ -174,6 +174,9 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
     安全中心按 `getMiChargePath("sconfig")`（小米温控场景，游戏时由小米温控写）判断场景；联想 vendor 没有，服务返回空 → 场景 -1，而属性里没写场景列表时
     它认为「所有场景」都可以：所以这里的旁路是「插着适配器、电量 ≥ 触发电量、开关开着」就生效，不分是否在玩游戏（推测，按反编译）。
     `getMiChargePath("smart_chg")` 仍只返回充电保护的值。
+    其余没实现的方法照服务不存在时的样子回（字符串 null、整数 -1、setter 失败），只有 33/34/36/37/38 回 0（#255）：框架 `IMiCharge` 的
+    `isBatteryLifeFunctionSupported` / `isDPConnected` / `isUSB32` / `isWirelessChargingSupported` / `isWiressFwUpdateSupported` 把非 0 当 true，
+    回 -1 时安全中心会显示「无线反向充电」「无线充电固件升级」。
     真机（12/28，参考平板，电量 100%、插着适配器）：开关出现；打开后安全中心写 1025（0x401），服务停充，`dumpsys battery` 从「已充满」(5) 变「不在充电」(4)、
     状态栏电池图标不再带闪电；关掉写 1024（0x400）后立即恢复 5。触发确实不分是否在游戏里（在电池设置页就触发了）。
     没测：电量掉到 20% 以下、读不到电量时自动退出（需要长时间放电）；适配器带不动负载时电池是否放电。

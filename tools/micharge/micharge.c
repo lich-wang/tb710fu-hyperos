@@ -426,8 +426,17 @@ static binder_status_t on_transact(AIBinder *binder, transaction_code_t code, co
             return st;
         return reply_bool(out, !strcmp(name, SMART_CHG));
 
+    /* (#255) miui.util.IMiCharge reads these with getAidlValueInt and treats anything but 0 as true: -1 would show
+     * wireless reverse charging and wireless firmware update in Settings. The tablet has none of them. */
+    case 33:  /* isBatteryLifeFunctionSupported */
+    case 34:  /* isDPConnected */
+    case 36:  /* isUSB32 */
+    case 37:  /* isWirelessChargingSupported */
+    case 38:  /* isWiressFwUpdateSupported */
+        return reply_int(out, 0);
+
     default:
-        /* the replies of a missing service: getAidlValue -> null, getAidlValueInt -> -1, setters fail */
+        /* the replies of a missing service: getAidlValue -> null, getAidlValueInt -> -1 (except the boolean queries above), setters fail */
         if ((code >= 1 && code <= 32) || code == 51 || code == 53 || code == 55)
             return reply_string(out, NULL);
         if ((code >= 33 && code <= 50) || code == 52 || code == 54 || code == 56)
