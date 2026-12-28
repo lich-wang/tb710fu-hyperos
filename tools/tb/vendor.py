@@ -160,7 +160,8 @@ TOUCH = {
 # It is a Lenovo battery HAL client (halclientdomain + vendor attribute hal_lenovobattery_client, as
 # hal_client_domain() makes it), reads power_supply uevents and
 # keeps the tablet awake while one is handled (EPOLLWAKEUP: block_suspend). persist.vendor.smartchg=16 is the
-# yupei odm value: it makes Security Center offer "always protect (80 %)"; night protection stays off.
+# yupei odm value: it makes Security Center offer "always protect (80 %)"; night protection stays off. Bypass
+# charging (#219, smart_chg 0x401 / 0x400) is the same Lenovo call, held while Security Center asks for it.
 MICHARGE = {
     'name': 'micharge',
     'instance': 'vendor.xiaomi.hardware.micharge.IMiCharge/default',
@@ -185,7 +186,11 @@ MICHARGE = {
                     '(typeattributeset hal_lenovobattery_client (tb_micharge))\n'
                     '(allow tb_micharge self (netlink_kobject_uevent_socket (create bind read getopt setopt)))\n'
                     '(allow tb_micharge self (capability2 (block_suspend)))\n'),
-    'props': ((b'persist.vendor.smartchg', b'16', b'vendor_public_vendor_default_prop', b'int'),),
+    'props': ((b'persist.vendor.smartchg', b'16', b'vendor_public_vendor_default_prop', b'int'),
+              # bypass charging (#219): Security Center shows its switch (Battery -> charging) only while this is
+              # set; "<switch>,<trigger level>[,<scenes>]", the switch itself lives in Settings.Secure. Read-only
+              # here: Security Center also writes it back, a write it ignores when refused.
+              (b'persist.vendor.smart.bypass.plus', b'0,80', b'vendor_public_vendor_default_prop', b'string')),
 }
 STUBS = (MTD, TOUCH, MICHARGE)
 
