@@ -274,6 +274,13 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
       按 `screen_color_level` 在 DisplayTransformManager 的独立层（0x7f）放对角矩阵：暖色 = 6000K、冷色 = 7000K 的普朗克白点
       相对 6500K（线性 sRGB，最大分量归一到 1），自然 = 去掉矩阵；和夜间显示（护眼）等其他层由 AOSP 相乘。
       “智能色温调节”要色温传感器（这台平板有没有、联想 vendor 是否提供未查），不处理。
+      **自定义色温（#220）**：设置的色温卡片在 `ro.vendor.colorpick_adjust=true` 时多一个色盘（“自定义”），选中的颜色经
+      `ScreenColorAlgorithm.encode`（Lab 色度按对数压缩）存成 `screen_color_level = 0xFFRRGGBB`；`ro.vendor.all_modes.colorpick_adjust=true`
+      让色温卡片在所有色彩模式下都可调。yupei 在 odm build.prop 里设了这两个属性（标签 `vendor_displayfeature_prop`，联想没有），
+      vendor 步骤加到 vendor build.prop，标成联想的 `vendor_display_prop`（appdomain、system_server 能读），和 #100 的刷新率开关共用一个函数。
+      补丁对这类值把存下的颜色当白点：线性 sRGB、最大分量归一到 1、每个分量至少 0.3（色盘边缘的纯红约为 1 : 0.40 : 0.37）。
+      打开 all_modes 后小米服务还会把颜色经 `setScreenEffect(23, …)` 交给小米 HAL（同 yupei），联想显示栈上推测不生效。
+      设置里“高级模式”的入口要 `support_display_expert_mode` 且关掉 `support_simplified_colormode`，后者会换掉整个色彩模式列表，没有做。真机未测。
       **高级模式 R / G / B（#226）**：yupei 设置的“色彩风格”是简化色彩模式（专业原色 / 生动），不加“高级模式”入口；但
       `com.xiaomi.misettings` 的高级模式页（`miui.intent.action.SCREEN_EXPERT`）还在，拖 R / G / B 滑块时直接调
       `setScreenEffect(26, 值, 通道 1..3)` 并存 `expert_data`，不切换 `screen_optimize_mode`；26 号效果交给小米 HAL，联想显示栈上不生效。
@@ -282,7 +289,7 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
       每次 `handleScreenSchemeChange` 之后（开机、切换用户）按 `expert_data` 重建。50..254 之外的值当 255（不变）；
       色相、饱和度、明度、对比度、伽马不处理。页面上的「恢复默认」只发一次 `setScreenEffect(26, 0, 9)`，之后把默认值直接写进
       `expert_data`、不再逐个通道调用，所以通道 9 时把三个通道记下的数值都设为 255（#228）；「撤销本次修改」逐个通道调用，不用特殊处理。
-      只让 R / G / B 通道生效：#220 要的连续色温滑块和设置里的入口没有做。
+      只让 R / G / B 通道生效；设置里的入口没有做（见上一条）。
     - 三个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的方法开头、
       `mBootCompleted` 字段及其赋值点；
       色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段；
