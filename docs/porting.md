@@ -157,7 +157,7 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
     联想电池 HAL 的客户端（`hal_lenovobattery_client`）、读 uevent、`block_suspend`；`persist.vendor.smartchg=16`（yupei odm 的值）标成
     `vendor_public_vendor_default_prop`。不做智慧充电保护（按充电习惯限 80%，要小米固件学习）：页面上仍会列出这一项，选了服务不接受，充电照常。
     真机（参考平板，OS4.0.14.0）：选「电池健康保护」后联想 HAL 记 `set Battery protected : 175080`，接适配器充到 80% 停止充电（status 4），切回「正常充满」后 `set Battery Charge disabled status: 0`、`95100`，立即恢复充电。
-  - 旁路充电（#219）：安全中心「电池 → 充电」里的「旁路充电」开关只看 `persist.vendor.smart.bypass.plus` 是否非空（格式 `开关,触发电量[,场景…]`，
+  - 旁路充电（#219）：安全中心「省电与电池 → 充电功能」里的「智能充电」开关（小米内部叫 side road charge / 旁路充电）只看 `persist.vendor.smart.bypass.plus` 是否非空（格式 `开关,触发电量[,场景…]`，
     开关本身存在 `Settings.Secure` 的 `key_security_side_road_charge_state`）；小米平板 8 的 odm 没有这个属性，所以原生不显示。
     打开后由安全中心的 SideRoadChargeManager 决定时机（插着适配器、在游戏等场景里、电量不低于触发电量），开始时写 `smart_chg = 0x401`、结束（拔线、离开场景、关开关）写 `0x400`。
     vendor 加 `persist.vendor.smart.bypass.plus=0,80`（默认关、80% 起，只读；安全中心回写会被拒，它会吞掉这个错误），IMiCharge 服务收到 0x401 后
@@ -165,7 +165,10 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
     读不到电量连续 3 次也退出旁路。旁路状态只在内存里：服务重启后恢复充电（安全中心仍以为开着，偏安全）。
     安全中心按 `getMiChargePath("sconfig")`（小米温控场景，游戏时由小米温控写）判断场景；联想 vendor 没有，服务返回空 → 场景 -1，而属性里没写场景列表时
     它认为「所有场景」都可以：所以这里的旁路是「插着适配器、电量 ≥ 触发电量、开关开着」就生效，不分是否在玩游戏（推测，按反编译）。
-    `getMiChargePath("smart_chg")` 仍只返回充电保护的值。真机未测：开关是否出现、游戏里是否触发、联想 HAL 停充时电池是否真的不放电。
+    `getMiChargePath("smart_chg")` 仍只返回充电保护的值。
+    真机（12/28，参考平板，电量 100%、插着适配器）：开关出现；打开后安全中心写 1025（0x401），服务停充，`dumpsys battery` 从「已充满」(5) 变「不在充电」(4)、
+    状态栏电池图标不再带闪电；关掉写 1024（0x400）后立即恢复 5。触发确实不分是否在游戏里（在电池设置页就触发了）。
+    没测：电量掉到 20% 以下、读不到电量时自动退出（需要长时间放电）；适配器带不动负载时电池是否放电。
     三个服务共用 `vendor.py` 的 `apply_stub`：所有检查在第一次写入前做完，vendor 里已有同名服务、文件、类型或属性就原样保留并说明原因。
     AOD（息屏显示）不做：屏是 LCD，联想原厂 `ro.vendor.config.lgsi.aod.support=0`。
     离线：联想 495 vendor + 小米 OS4.0.12.0 的系统侧策略用 secilc 联编通过；完整 neverallow 检查和不加时一样（原有 84 处，开机现编时跳过），没有新增。
