@@ -669,8 +669,9 @@ def apply_qesdksec_lseek(img):
     if not kind or kind.group(1) != 'regular':
         return f'跳过：{QESDKSEC_POLICY} 不是普通文件'
     original = read_regular(img, QESDKSEC_POLICY)
-    if any(line.split(b'#', 1)[0].split(b':', 1)[0].strip() == b'lseek' for line in original.splitlines()):
-        return f'跳过：{QESDKSEC_POLICY} 已有 lseek'
+    have = [line.strip() for line in original.splitlines() if line.split(b'#', 1)[0].split(b':', 1)[0].strip() == b'lseek']
+    if have:
+        return f'跳过：{QESDKSEC_POLICY} 已有 {have[0].decode(errors="replace")}'
     replace_file(img, QESDKSEC_POLICY, original + (b'' if original.endswith(b'\n') else b'\n') + b'lseek: 1\n')
     return f'已应用：{QESDKSEC_POLICY} 加 lseek: 1'
 
@@ -1196,6 +1197,8 @@ def report(out, res):
         print(f'vendor {c["file"]}：加了 erofs 条目 {", ".join(c["erofs_added"]) or "（已有，没改）"}')
         if 'pen_hid' in c:
             print(f'vendor 手写笔 HID：{c["pen_hid"]}')
+        if 'qesdksec_lseek' in c:
+            print(f'vendor qesdk-securitymgr seccomp：{c["qesdksec_lseek"]}')
         if 'refresh_switch' in c:
             print(f'vendor 刷新率开关：{c["refresh_switch"]}')
         if 'mtd_stub' in c:
