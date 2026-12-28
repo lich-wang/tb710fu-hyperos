@@ -124,7 +124,7 @@ def cmd_pull(a):
     except sources.SourceError as e:
         sys.exit(f'\n{e}')
     ok = lenovo.report(out, info)
-    if not ok and not a.package:
+    if not ok and not a.package and not info.get('partitions', {}).get('vendor', {}).get('ours'):
         print('\n平板上的系统已经不是联想原厂：用联想官方 9008 包取件：tb710fu.py pull --package 包.zip')
     return 0 if ok else 1
 

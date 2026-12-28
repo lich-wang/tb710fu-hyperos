@@ -56,6 +56,27 @@ def is_lenovo(props):
                and k.endswith(('brand', 'manufacturer')) for v in vs)
 
 
+# Types only this project adds to the Lenovo vendor policy (vendor.py: stub_cil, the displayfeature HAL). A vendor
+# carrying any of them was taken from a tablet already running this project's build: building on it again finds
+# its own changes already there and skips them (the displayfeature HAL, so package refuses 144 Hz).
+OURS = re.compile(rb'\(type (tb_(?:mtdstub|touchstub|micharge|displayfeature))\)')
+OURS_HINT = ('vendor 是本项目改过的（平板上已经刷了本项目的澎湃 OS，备份是刷完以后做的），不能再拿来构建。'
+             '改用第一次刷机前做的那份完整备份（旧工具包 / 旧工作区里的 work/backup/…，用 pull --backup <目录>），'
+             '或者联想国行官方 9008 包（pull --package <包>）。'
+             '只是升级已经刷好的平板：在原来的工作区重新构建、flash --stage upgrade；换了工作区先 flash --stage adopt')
+
+
+def ours(path):
+    """Names of this project's vendor policy types found in the image at `path` (empty for a Lenovo stock vendor)."""
+    found = set()
+    with open(path, 'rb') as f:
+        prev = b''
+        for b in iter(lambda: f.read(64 << 20), b''):
+            found.update(m.decode() for m in OURS.findall(prev[-64:] + b))
+            prev = b
+    return sorted(found)
+
+
 def extract_super(super_path, slot, out):
     """Copy the slot's logical partitions out of a raw super image -> {base name: info}.
 
@@ -91,9 +112,11 @@ def extract_super(super_path, slot, out):
             with open(path, 'rb') as o:
                 fs, label = layout.fs_type(o.read(4096))
             res[base] = {'fs': fs, 'props': scan_props(path)}
-            if base == 'vendor' and not is_lenovo(res[base]['props']):
-                os.remove(path)
-                break
+            if base == 'vendor':
+                res[base]['ours'] = ours(path)
+                if not is_lenovo(res[base]['props']) or res[base]['ours']:
+                    os.remove(path)
+                    break
     return res
 
 
@@ -129,6 +152,8 @@ def verdict(info):
     parts = info.get('partitions', {})
     if 'vendor' in parts and not is_lenovo(parts['vendor'].get('props', {})):
         return ['vendor 不是联想原厂（没找到 Lenovo/ 开头的 vendor 指纹）']
+    if parts.get('vendor', {}).get('ours'):
+        return [OURS_HINT + f'（找到 {", ".join(parts["vendor"]["ours"])}）']
     for base in ('vendor', 'odm', 'vendor_dlkm', 'system_dlkm'):
         if base not in parts:
             errs.append(f'没有 {base}')

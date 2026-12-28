@@ -1096,6 +1096,11 @@ def build(lenovo_dir=None):
     with open(os.path.join(lenovo_dir, 'lenovo.json')) as f:
         info = json.load(f)
     errs = lenovo.verdict(info)
+    if not errs and os.path.exists(os.path.join(lenovo_dir, 'vendor.img')):
+        # pulls made before lenovo.ours existed have no record: look at the image itself
+        mine = lenovo.ours(os.path.join(lenovo_dir, 'vendor.img'))
+        if mine:
+            errs = [lenovo.OURS_HINT + f'（找到 {", ".join(mine)}）']
     if errs:
         raise SourceError(f'{lenovo_dir} 不能用来构建：' + '；'.join(errs))
     root = os.path.join(WORK, 'build', 'vendor')
