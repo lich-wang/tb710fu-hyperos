@@ -652,6 +652,29 @@ def apply_pen_init(img):
     return f'已应用：{BT_INIT}'
 
 
+QESDKSEC_POLICY = '/etc/seccomp_policy/qesdksec.policy'
+
+
+def apply_qesdksec_lseek(img):
+    """Allow lseek in the Lenovo vendor's seccomp policy of vendor.qesdk-securitymgr (#218).
+
+    The policy the service runs under (qesdksec.policy) lacks lseek; the sibling qesdk.policy has it. On the 414 and
+    495 vendors the service is killed by minijail ("blocked syscall: lseek") right after it starts and init restarts
+    it every ~5 s; one exiting instance can stay stuck in smcinvoke_release (D state) and fail every suspend freeze.
+    Only this one rule is added, nothing else in the file changes."""
+    info = debugfs(img, f'stat {QESDKSEC_POLICY}', missing_ok=QESDKSEC_POLICY)
+    if info is None:
+        return f'跳过：vendor 没有 {QESDKSEC_POLICY}'
+    kind = re.search(r'(?m)^Inode:\s+\d+\s+Type:\s+(\S+)', info)
+    if not kind or kind.group(1) != 'regular':
+        return f'跳过：{QESDKSEC_POLICY} 不是普通文件'
+    original = read_regular(img, QESDKSEC_POLICY)
+    if any(line.split(b'#', 1)[0].split(b':', 1)[0].strip() == b'lseek' for line in original.splitlines()):
+        return f'跳过：{QESDKSEC_POLICY} 已有 lseek'
+    replace_file(img, QESDKSEC_POLICY, original + (b'' if original.endswith(b'\n') else b'\n') + b'lseek: 1\n')
+    return f'已应用：{QESDKSEC_POLICY} 加 lseek: 1'
+
+
 def apply_refresh_switch(img):
     """Restore yupei's switch and label it with Lenovo's readable display property type (#97)."""
     files = {}
@@ -1052,6 +1075,7 @@ def edit_vendor(src, dest, product=None):
     if added:
         replace_file(dest, FSTAB, new.encode())
     pen_status = apply_pen_init(dest)
+    qesdksec_status = apply_qesdksec_lseek(dest)
     refresh_status = apply_refresh_switch(dest)
     mtd_status = apply_stub(dest, MTD)
     touch_status = apply_stub(dest, TOUCH)
@@ -1076,7 +1100,7 @@ def edit_vendor(src, dest, product=None):
     normalize_ext4(dest)                            # last write: the image is the same on every platform (#106)
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
-    return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'refresh_switch': refresh_status,
+    return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'qesdksec_lseek': qesdksec_status, 'refresh_switch': refresh_status,
             'mtd_stub': mtd_status, 'touch_stub': touch_status, 'micharge': micharge_status, 'dolby': dolby_status, 'misound_stub': misound_status,
             'brightness_map': brightness_status,
             'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
