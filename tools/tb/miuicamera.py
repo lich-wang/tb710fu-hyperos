@@ -31,6 +31,12 @@ On TB710FU it selects single-camera portrait and disables both unsupported Xiaom
 MIVI2 waits for a vendor final image, and its older parallel fallback requires a native postprocessor.
 The app can capture full-sized JPEGs through its standard ShotStill path when both are disabled.
 
+The beauty-panel crash (#213) has the same origin: the Lenovo HAL publishes no Xiaomi beauty-version vendor tag,
+so the app falls back to the legacy beauty item type "1" that this version's FragmentBeauty no longer handles
+("unknown beauty type"). patch_beauty_crash() makes the missing tag report the oldest modern beauty version (3),
+maps the legacy item factory to type "2" as a fallback, and makes the panel skip unsupported types instead of
+throwing. Also limited to the verified primary dex.
+
 Only the dex files go through apktool (see build()); the APK is the original one entry by entry with the patched
 dex swapped in, zip-aligned and signed with the AOSP test key (tools/apksign/, see tools/THIRD_PARTY.md); its
 prebuilt oat/ (compiled against the original dex) is dropped by the caller.
@@ -250,6 +256,51 @@ def patch_still_paths(decoded):
             f.write(text.replace(body, body.replace(insertion, guard + insertion)))
 
 
+def patch_beauty_crash(decoded):
+    """Stop the beauty panel crashing on this Lenovo vendor build (#213).
+
+    Xiaomi Camera reads its beauty version from the vendor tag
+    com.xiaomi.camera.supportedfeatures.beautyVersion. Lenovo CamX does not publish it, so j.m() falls back to 2
+    (legacy) and m0.O() adds the old beauty item type "1", which this app version's FragmentBeauty
+    (fragment/P.initView) no longer handles: RuntimeException "unknown beauty type". On Xiaomi hardware with the
+    tag the modern item type "2" is added instead and the same panel handles it. Three edits, for the verified dex:
+
+      1. j.n(): a missing beauty-version tag reports version 3 (the oldest modern one) instead of -1. j.m() then
+         returns 3, W1() is true and the app takes its modern beauty path (item type "2", sliders feed updateBeauty).
+      2. m0.r(): the legacy item factory returns type "2", so the existing modern beauty tab (x4.r) is used even
+         if a remaining legacy branch ever adds that item.
+      3. P.initView(): unsupported beauty types are skipped (continue the item loop) instead of throwing, so any
+         other stale item the Lenovo camera capabilities may produce cannot crash the camera either.
+    Returns the patched smali paths reloaded into the APK (they live in classes.dex and classes3.dex).
+    """
+    targets = (
+        ('smali/h9/j.smali', '.method public final n()I',
+         '    const/4 v0, -0x1', '    const/4 v0, 0x3', 'Lda/D0;->V:Lda/K0;'),
+        ('smali/v2/m0.smali', '.method public static r()Lcom/android/camera/data/data/d;',
+         '    const-string v1, "1"', '    const-string v1, "2"', 'key = "!isSmoothDependBeautyVersion"'),
+        ('smali_classes3/com/android/camera/fragment/P.smali',
+         '.method public final initView(Landroid/view/View;)V',
+         '    if-eqz v12, :cond_13', '    if-eqz v12, :goto_2', ':goto_2'),
+    )
+    changed = []
+    for rel, method_anchor, old, new, guard in targets:
+        path = os.path.join(decoded, rel)
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        methods = [text[s:e] for s, e in _methods(text) if method_anchor in text[s:e]]
+        # whole lines only: ':goto_2' must not match ':goto_20', ':cond_13' not ':cond_130'
+        line = re.compile(r'(?m)^' + re.escape(old) + r'$')
+        has_guard = (re.search(r'(?m)^\s*' + re.escape(guard) + r'\s*$', methods[0]) if guard.startswith(':')
+                     else guard in methods[0]) if len(methods) == 1 else False
+        if len(methods) != 1 or len(line.findall(methods[0])) != 1 or not has_guard:
+            raise SourceError(f'小米相机：{rel} 的美颜类型逻辑与已验证版本不符')
+        body = methods[0]
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text.replace(body, line.sub(lambda m: new, body)))
+        changed.append(rel)
+    return changed
+
+
 def patch_tree(decoded):
     """Patch an apktool-decoded tree in place; returns the two patched smali paths (relative)."""
     found = {'role': [], 'lut': []}
@@ -466,7 +517,7 @@ SIGNATURE_FILES = re.compile(r'^META-INF/([^/]+\.(SF|RSA|DSA|EC)|MANIFEST\.MF)$'
 
 def _dex_of(smali_rel):
     """smali/... -> classes.dex, smali_classes7/... -> classes7.dex"""
-    top = smali_rel.split('/', 1)[0]
+    top = smali_rel.replace('\\', '/').split('/', 1)[0]
     return 'classes.dex' if top == 'smali' else top.replace('smali_', '') + '.dex'
 
 
@@ -512,14 +563,17 @@ def _build(t, apk, out_apk, work):
     run([t['apktool'], 'd', '-r', '-f', '-o', dec, dex_apk], 'apktool 解包小米相机的 dex')
     role, lut = patch_tree(dec)
     macro = None
+    beauty = []
     if lenovo_stills:
         patch_still_paths(dec)
+        beauty = patch_beauty_crash(dec)
         macro = patch_macro_feature(dec)
     rebuilt = os.path.join(work, 'rebuilt.apk')
     run([t['apktool'], 'b', '-o', rebuilt, dec], 'apktool 重新打包小米相机的 dex')
     patched = {_dex_of(role), _dex_of(lut)}
     if lenovo_stills:
         patched.update({'classes.dex', _dex_of(macro)})
+        patched.update(_dex_of(p) for p in beauty)
     with zipfile.ZipFile(rebuilt) as r:
         new_dex = {n: r.read(n) for n in patched}
     unsigned = os.path.join(work, 'unsigned.apk')
@@ -545,8 +599,9 @@ def _build(t, apk, out_apk, work):
         if set(changed) != patched:
             raise SourceError(f'小米相机：内容变了的条目是 {changed}，应只有 {sorted(patched)}：不打补丁')
     shutil.copyfile(signed, out_apk)
-    return {'role_table': role, 'lut_check': lut, 'lenovo_stills': lenovo_stills, 'macro_feature': macro,
-            'primary_dex_sha256': primary_dex_sha256, 'dex': sorted(patched), 'tools': versions(t)}
+    return {'role_table': role, 'lut_check': lut, 'lenovo_stills': lenovo_stills, 'beauty_crash': beauty,
+            'macro_feature': macro, 'primary_dex_sha256': primary_dex_sha256, 'dex': sorted(patched),
+            'tools': versions(t)}
 
 
 def repack(src_apk, dst, replace, drop=SIGNATURE_FILES, label='小米相机'):

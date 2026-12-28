@@ -859,6 +859,9 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     macro_status = (f'已应用（角色 22 → 无角色的后置摄像头，{where["macro_feature"]} 打开微距开关）'
                     if where['macro_feature'] else '跳过（主 dex 未验证）')
     changes['product'].append(f'priv-app/MiuiCamera：后置微距入口{macro_status}（#169）')
+    beauty_status = ('已应用（美颜版本缺失回退现代分支、旧类型映射、未知类型跳过）'
+                     if where['beauty_crash'] else '跳过（主 dex 未验证）')
+    changes['product'].append(f'priv-app/MiuiCamera：美颜 / 人像美颜面板闪退修复{beauty_status}（#213）')
     # The system updater downloads and installs Xiaomi Pad 8 (yupei) OTAs: SM8750 firmware and vendor, never meant
     # for this tablet. Upgrades go through this project (flash --stage upgrade) instead (#49).
     upd = os.path.join(P.root, 'app', 'Updater')

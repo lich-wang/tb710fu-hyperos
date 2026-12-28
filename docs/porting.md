@@ -326,6 +326,19 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
       基类里只有红米 K 系列为真；它控制微距开关在拍照、录像等模式里显示）。④ 依赖混淆名，和 #88 一样只对已核对的 6.6.000820.0 主 dex 打，
       否则跳过（`framework.json` 的 `miuicamera.macro_feature` 为 null）。真机（2026-12-22）：拍照、录像顶部菜单都有“微距模式”，
       打开即切到摄像头 2（拍照 1600×1200、录像 1280×720），关掉回主摄，前后摄切换正常。小米相机的变焦条仍只有 1X / 前摄（`f3/l` 写死），微距只从菜单进。
+    - **小米相机美颜闪退（#213）**：小米相机按 vendor tag `com.xiaomi.camera.supportedfeatures.beautyVersion` 决定美颜版本，
+      联想 CamX 不发布这个 tag，`j.n()` 返回 -1，`j.m()` 回退到 2（旧版）；`m0.O()` 于是加入旧美颜项类型 `"1"`，
+      而这个版本的 FragmentBeauty（`fragment/P.initView`）已不再处理 `"1"`，点「美颜」或人像里的美颜直接抛
+      `RuntimeException: unknown beauty type`（真机 logcat 复现：`unknown beauty type = 1`）。
+      `framework` 对已验证的 6.6.000820.0 主 dex 打三处补丁（`tools/tb/miuicamera.py` 的 `patch_beauty_crash`）：
+      ① `j.n()` 读不到 tag 时按现代版本 3 处理，`j.m()` 返回 3、`W1()` 为真，应用完整走现代美颜分支（项类型 `"2"`，
+      滑杆参数进入 `updateBeauty`）；② `m0.r()` 的旧美颜项工厂返回类型 `"2"`，作为旧分支的兜底；
+      ③ `P.initView()` 遇到仍不支持的类型时跳过该项而不是抛异常。三类改动的 smali 都在 `classes.dex` / `classes3.dex`，
+      打包时都会换回。真机（OS4.0.14.0，2026-12-27）：拍照、人像里点美颜面板都正常打开，滑杆值会出现在
+      `updateBeauty` 日志（如 `ss: 85`），拍照成功。**限制**：小米自己的美颜算法在 vendor HAL 里，联想 HAL 不认
+      `xiaomi.beauty.*` 等 vendor tag（日志仍有 `VTNF: xiaomi.beauty.beautyLevelApplied, Could not find tag`），
+      用户实测成片**没有美颜效果**（2026-12-27）——补丁只修闪退和面板/参数链路，不提供美颜算法。后摄测光过激、
+      默认白平衡/曝光偏暗属于联想 CamX 的 3A 调校差异，这个 APK 补丁同样不处理。
     - **去掉系统自带更新 `app/Updater`（#49）**：它把平板当成小米平板 8（yupei），会下载 yupei 的官方 OTA（带 SM8750 的底层固件和 vendor），
       在这台平板上要么校验失败，要么把不匹配的固件写进另一个槽。升级改走本项目。`system_ext/bin/miupdater`（只在
       `persist.sys.cota.partition` 被设置时，往 `opcust` / `opconfig` / `md1img_a` 写运营商定制包）没去掉：这几个分区 TB710FU 上都没有。
