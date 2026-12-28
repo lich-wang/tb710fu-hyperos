@@ -219,6 +219,10 @@ def run(src, dest=None, ident=None, resume=True):
     """Back up src (an EdlSource) into dest (new or resumed). Returns the backup directory.
 
     resume=False never picks up an unfinished backup on its own (an explicit dest is still continued)."""
+    if not dest and not (src.sahara or {}).get('chip_serial'):
+        # a backup without the chip serial matches no tablet later (pull, bootchain, flash all look it up by serial)
+        raise SourceError('这次 edl 没打印芯片序列号（多半是 9008 会话之前已经用过，firehose 还在跑），这份备份以后认不出是哪台平板，'
+                          '不备份：拔线，长按电源 15–20 秒关机，再按住音量+插线重新进 9008，然后重跑 backup')
     take, skipped = plan(src)
     missing_luns = sorted({p['lun'] for p in src.parts.values()} - {int(k) for k in src.luns})
     if missing_luns:

@@ -165,6 +165,18 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
     联想电池 HAL 的客户端（`hal_lenovobattery_client`）、读 uevent、`block_suspend`；`persist.vendor.smartchg=16`（yupei odm 的值）标成
     `vendor_public_vendor_default_prop`。不做智慧充电保护（按充电习惯限 80%，要小米固件学习）：页面上仍会列出这一项，选了服务不接受，充电照常。
     真机（参考平板，OS4.0.14.0）：选「电池健康保护」后联想 HAL 记 `set Battery protected : 175080`，接适配器充到 80% 停止充电（status 4），切回「正常充满」后 `set Battery Charge disabled status: 0`、`95100`，立即恢复充电。
+  - 旁路充电（#219）：安全中心「省电与电池 → 充电功能」里的「智能充电」开关（小米内部叫 side road charge / 旁路充电）只看 `persist.vendor.smart.bypass.plus` 是否非空（格式 `开关,触发电量[,场景…]`，
+    开关本身存在 `Settings.Secure` 的 `key_security_side_road_charge_state`）；小米平板 8 的 odm 没有这个属性，所以原生不显示。
+    打开后由安全中心的 SideRoadChargeManager 决定时机（插着适配器、在游戏等场景里、电量不低于触发电量），开始时写 `smart_chg = 0x401`、结束（拔线、离开场景、关开关）写 `0x400`。
+    vendor 加 `persist.vendor.smart.bypass.plus=0,80`（默认关、80% 起，只读；安全中心回写会被拒，它会吞掉这个错误），IMiCharge 服务收到 0x401 后
+    调联想 HAL `setBatteryChargeDisabled(true)` 一直到 0x400（不论充电保护上限）；电量掉到 20% 以下（适配器带不动负载）自动退出旁路、恢复充电。
+    读不到电量连续 3 次也退出旁路。旁路状态只在内存里：服务重启后恢复充电（安全中心仍以为开着，偏安全）。
+    安全中心按 `getMiChargePath("sconfig")`（小米温控场景，游戏时由小米温控写）判断场景；联想 vendor 没有，服务返回空 → 场景 -1，而属性里没写场景列表时
+    它认为「所有场景」都可以：所以这里的旁路是「插着适配器、电量 ≥ 触发电量、开关开着」就生效，不分是否在玩游戏（推测，按反编译）。
+    `getMiChargePath("smart_chg")` 仍只返回充电保护的值。
+    真机（12/28，参考平板，电量 100%、插着适配器）：开关出现；打开后安全中心写 1025（0x401），服务停充，`dumpsys battery` 从「已充满」(5) 变「不在充电」(4)、
+    状态栏电池图标不再带闪电；关掉写 1024（0x400）后立即恢复 5。触发确实不分是否在游戏里（在电池设置页就触发了）。
+    没测：电量掉到 20% 以下、读不到电量时自动退出（需要长时间放电）；适配器带不动负载时电池是否放电。
     三个服务共用 `vendor.py` 的 `apply_stub`：所有检查在第一次写入前做完，vendor 里已有同名服务、文件、类型或属性就原样保留并说明原因。
     AOD（息屏显示）不做：屏是 LCD，联想原厂 `ro.vendor.config.lgsi.aod.support=0`。
     离线：联想 495 vendor + 小米 OS4.0.12.0 的系统侧策略用 secilc 联编通过；完整 neverallow 检查和不加时一样（原有 84 处，开机现编时跳过），没有新增。
@@ -282,6 +294,15 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
       按 `screen_color_level` 在 DisplayTransformManager 的独立层（0x7f）放对角矩阵：暖色 = 6000K、冷色 = 7000K 的普朗克白点
       相对 6500K（线性 sRGB，最大分量归一到 1），自然 = 去掉矩阵；和夜间显示（护眼）等其他层由 AOSP 相乘。
       “智能色温调节”要色温传感器（这台平板有没有、联想 vendor 是否提供未查），不处理。
+      **自定义色温（#220）**：设置的色温卡片在 `ro.vendor.colorpick_adjust=true` 时多一个色盘（“自定义”），选中的颜色经
+      `ScreenColorAlgorithm.encode`（Lab 色度按对数压缩）存成 `screen_color_level = 0xFFRRGGBB`。yupei 在 odm build.prop 里设了这个属性
+      （标签 `vendor_displayfeature_prop`，联想没有），vendor 步骤加到 vendor build.prop，标成联想的 `vendor_display_prop`（appdomain、system_server 能读），
+      和 #100 的刷新率开关共用一个函数。yupei 的 `ro.vendor.all_modes.colorpick_adjust`（所有色彩模式下都能调色温）**故意不加**：
+      加了以后设置变化只经 `setScreenEffect(23, …)` 交给小米 HAL，不再调 `handleScreenSchemeChange`，补丁挂不上，色温改了屏幕不变；
+      所以色温卡片和现在一样，只在原来能调的色彩模式下可用（真机：“生动”且关掉“智能色温调节”；“专业原色”下卡片是灰的，已选的颜色照样生效）。
+      补丁对这类值把存下的颜色当白点：线性 sRGB、最大分量归一到 1、每个分量至少 0.3（色盘边缘的纯红约为 1 : 0.40 : 0.37）。
+      设置里“高级模式”的入口要 `support_display_expert_mode` 且关掉 `support_simplified_colormode`，后者会换掉整个色彩模式列表，没有做。
+      真机（12/28，参考平板）：选 `0xFFDC9996` 后 SurfaceFlinger `colorTransformMatrix` = diag(1, 0.445, 0.426)，与公式一致；暖 / 冷 / 默认照旧；重启后保留。
       **高级模式 R / G / B（#226）**：yupei 设置的“色彩风格”是简化色彩模式（专业原色 / 生动），不加“高级模式”入口；但
       `com.xiaomi.misettings` 的高级模式页（`miui.intent.action.SCREEN_EXPERT`）还在，拖 R / G / B 滑块时直接调
       `setScreenEffect(26, 值, 通道 1..3)` 并存 `expert_data`，不切换 `screen_optimize_mode`；26 号效果交给小米 HAL，联想显示栈上不生效。
@@ -290,7 +311,7 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
       每次 `handleScreenSchemeChange` 之后（开机、切换用户）按 `expert_data` 重建。50..254 之外的值当 255（不变）；
       色相、饱和度、明度、对比度、伽马不处理。页面上的「恢复默认」只发一次 `setScreenEffect(26, 0, 9)`，之后把默认值直接写进
       `expert_data`、不再逐个通道调用，所以通道 9 时把三个通道记下的数值都设为 255（#228）；「撤销本次修改」逐个通道调用，不用特殊处理。
-      只让 R / G / B 通道生效：#220 要的连续色温滑块和设置里的入口没有做。
+      只让 R / G / B 通道生效；设置里的入口没有做（见上一条）。
     - 三个补丁各自检查锚点（护眼：`updatePaperMode(ZZ)V`、`setScreenEyeCare(ZZ)V` / `setScreenEyeCareV4(ZZ)V` 的方法开头、
       `mBootCompleted` 字段及其赋值点；
       色温：`handleScreenSchemeChange(Z)V` 及其调用点、`mColorSchemeCTLevel` 字段；

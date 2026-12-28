@@ -237,17 +237,29 @@ def ensure_9008():
     global FRESH_9008
     st = DEV.probe()
     if st.kind == '9008' and not FRESH_9008:
+        # The kit cannot see whether Sahara already ran: entered by the keys before this menu, or an edl run that never
+        # reached the tablet (driver not ready, #222), it is still fresh. Let the person say so; a 9008 session that
+        # did run prints no chip information, and every tool step then refuses or warns with how to re-enter.
         r = SCREEN.message('平板已经在 9008', [
-            ('平板已经在 9008 里，但不是这次刚进的：上一次的 9008 会话可能还在，芯片信息不会再打印，工具会认不出平板。', 'yellow', True),
+            ('平板已经在 9008 里，但不是在工具等待时进的：工具看不出它是不是刚进的。', 'yellow', True),
             ('', None, False),
-            ('拔掉 USB 线，长按电源键 15–20 秒让它关机，然后重新进：', None, False),
-            (MANUAL, None, False)], footer='回车：等平板重新连接   Esc：返回')
-        if r != Key.ENTER:
+            ('· 你刚刚按键进的 9008（在打开这个菜单之前），或者上一次工具根本没连上平板（比如驱动还没装好）：'
+             '按 c 直接继续。', None, False),
+            ('· 上一次工具已经和平板通信过（读过分区表、做过备份等）：芯片信息不会再打印，工具会认不出平板，'
+             '要重新进。按回车，然后拔掉 USB 线，长按电源键 15–20 秒让它关机，再：', None, False),
+            (MANUAL, None, False), ('', None, False),
+            ('按 c 继续以后工具如果说“没打印芯片信息”，就照上面重新进 9008。', None, False)],
+            footer='c：刚进的，直接继续   回车：重新进 9008   Esc：返回', keys=(Key.ENTER, 'c', Key.ESC))
+        if r == 'c':
+            log('9008 already present, person says it is fresh')
+            st = DEV.probe()
+        elif r != Key.ENTER:
             return False
-        if not SCREEN.wait('等待拔线', lambda: [('拔掉 USB 线，长按电源键 15–20 秒关机 …', None, True)],
+        elif not SCREEN.wait('等待拔线', lambda: [('拔掉 USB 线，长按电源键 15–20 秒关机 …', None, True)],
                            'Esc 取消', lambda: DEV.probe().kind != '9008'):
             return False
-        st = DEV.probe()
+        else:
+            st = DEV.probe()
     if st.kind != '9008':
         st = wait_for_tablet()
         if st is None:

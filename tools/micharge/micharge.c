@@ -15,9 +15,16 @@
  * so the tablet stays awake until the change is handled) and at least once a minute. Off, or when this
  * service starts: charging enabled and the firmware range back to 95100.
  *
+ * Bypass charging (#219): Security Center's "side road charge" (Settings → Battery → charging, shown when
+ * persist.vendor.smart.bypass.plus is set) writes smart_chg = 0x401 when a game runs on the adapter above its
+ * trigger level and 0x400 when it stops. This service then keeps charging disabled (the adapter powers the
+ * tablet, the battery is left alone) until 0x400, or until the level falls to BYPASS_FLOOR (the adapter cannot
+ * keep up), whatever the protection limit says.
+ *
  * Every other IMiCharge call is answered the way the framework sees a missing service: a null string, -1,
- * a failed setter, isFunctionSupported false. smart_chg codes other than 0x11 / 0x10 (low-battery fast
- * charge, outdoor, navigation...) are refused the same way. isFunctionSupported("smart_chg") is true.
+ * a failed setter, isFunctionSupported false. smart_chg codes other than 0x11 / 0x10 / 0x401 / 0x400
+ * (low-battery fast charge, outdoor, navigation...) are refused the same way. isFunctionSupported("smart_chg")
+ * is true. getMiChargePath("smart_chg") returns the last protection code (bypass codes do not change it).
  *
  * Built with the Android NDK against libbinder_ndk and liblog only (see build.sh).
  */
@@ -72,8 +79,10 @@ enum {
     L_GET_BATTERY_CAPACITY = 48,         /* () -> int, percent */
 };
 #define PROTECTED_OFF 95100
+#define BYPASS_FLOOR 20               /* bypass ends below this level: the adapter does not cover the load */
 
 static atomic_int g_limit;            /* 0 = off, else the upper limit in percent */
+static atomic_int g_bypass;           /* 1 while Security Center asks for bypass charging */
 static char g_value[32] = "0x10";     /* last smart_chg value set, for getMiChargePath */
 static pthread_mutex_t g_value_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_wake = -1;               /* eventfd: tells the worker the limit changed */
@@ -209,6 +218,7 @@ static void *worker(void *unused) {
     (void)unused;
     int applied_limit = -1;   /* the limit the firmware range was last set for, -1 = unknown */
     int disabled = -1;        /* charging disabled by us, -1 = unknown */
+    int unread = 0;           /* loops in a row the level could not be read during bypass */
 
     LOGI("started: charging allowed, firmware range reset until smart_chg is set");
     /* without epoll the loop still waits on the wake fd with poll(): no uevents, but never a busy loop */
@@ -240,8 +250,27 @@ static void *worker(void *unused) {
             }
         }
         int want = 0;
-        if (limit) {
-            int level = capacity();
+        int bypass = atomic_load(&g_bypass);
+        int level = (limit || bypass) ? capacity() : -1;
+        unread = (bypass && level < 0) ? unread + 1 : 0;
+        if (bypass && ((level >= 0 && level < BYPASS_FLOOR) || unread >= 3)) {
+            /* the battery is running down under the load (or the level cannot be watched): charge again until
+               Security Center asks anew */
+            int one = 1;
+            if (atomic_compare_exchange_strong(&g_bypass, &one, 0)) {
+                if (level >= 0)
+                    LOGI("level %d%% below %d%%: bypass charging ended", level, BYPASS_FLOOR);
+                else
+                    LOGI("level unreadable: bypass charging ended");
+            }
+            bypass = 0;
+            unread = 0;
+        }
+        if (bypass) {
+            want = 1;
+            if (want != disabled)
+                LOGI("bypass charging: battery charging stopped, adapter powers the tablet");
+        } else if (limit) {
             if (level < 0)
                 want = disabled > 0;      /* keep what we have until the level can be read */
             else if (level >= limit)
@@ -253,12 +282,14 @@ static void *worker(void *unused) {
             if (want != disabled)
                 LOGI("level %d%%, limit %d%%: charging %s", level, limit, want ? "stopped" : "allowed");
         }
+        if (want != disabled && !want && !limit && disabled > 0)
+            LOGI("charging allowed");
         if (want != disabled && set_charge_disabled(want) == 0)
             disabled = want;
 
         struct epoll_event got[2];
-        /* every minute, and every 10 s while a HAL call is still failing */
-        int timeout = (applied_limit == limit && disabled == want) ? 60000 : 10000;
+        /* every minute, and every 10 s while a HAL call is still failing or the level cannot be read in bypass */
+        int timeout = (applied_limit == limit && disabled == want && !unread) ? 60000 : 10000;
         int n;
         if (ep >= 0) {
             n = epoll_wait(ep, got, 2, timeout);
@@ -329,7 +360,7 @@ static binder_status_t read_string(const AParcel *in, char *buf) {
     return AParcel_readString(in, buf, copy_string);
 }
 
-/* smart_chg: (limit << 16) | 0x11 turns the limit on, 0x10 turns protection off. */
+/* smart_chg: (limit << 16) | 0x11 turns the limit on, 0x10 turns protection off; 0x401 / 0x400 bypass on / off. */
 static int set_smart_chg(const char *value) {
     char *end;
     errno = 0;
@@ -337,6 +368,13 @@ static int set_smart_chg(const char *value) {
     if (errno || end == value || *end || v < 0) {
         LOGE("smart_chg %s: not a number", value);
         return -1;
+    }
+    if (v == 0x401 || v == 0x400) {
+        atomic_store(&g_bypass, v == 0x401);
+        uint64_t one = 1;
+        write(g_wake, &one, sizeof(one));
+        LOGI("smart_chg %s: bypass charging %s", value, v == 0x401 ? "requested" : "off");
+        return 0;
     }
     int limit;
     if ((v & 0xffff) == 0x10 && (v >> 16) == 0)
