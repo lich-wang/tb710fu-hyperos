@@ -296,22 +296,21 @@ class Writer:
 
 
 def describe_difference(want_path, got_path, n, piece=1 << 20):
-    """'读回只有 X 字节' or 'N 个 1 MiB 块不同，第一个在偏移 0x…，最后一个在 0x…'."""
+    """'读回 X 字节（应为 N）；M 个 1 MiB 块不同，第一个在偏移 0x…，最后一个在 0x…'. Pieces missing from a short
+    read count as different too."""
     size = os.path.getsize(got_path) if os.path.exists(got_path) else 0
     bad = []
     with open(want_path, 'rb') as a, open(got_path, 'rb') as b:
         off = 0
-        while off < min(n, size):
+        while off < n:
             k = min(piece, n - off)
-            if a.read(k) != b.read(k):
+            if a.read(k) != b.read(k):      # past the end of a short read b.read gives less: different
                 bad.append(off)
             off += k
-    parts = []
-    if size < n:
-        parts.append(f'读回只有 {size} 字节，应为 {n}')
+    text = f'读回 {size} 字节' + (f'（应为 {n}）' if size != n else '')
     if bad:
-        parts.append(f'{len(bad)} 个 1 MiB 块不同，第一个在偏移 {bad[0]:#x}，最后一个在 {bad[-1]:#x}')
-    return '；'.join(parts) or '内容相同但校验不一致'
+        text += f'；{len(bad)} 个 1 MiB 块不同，第一个在偏移 {bad[0]:#x}，最后一个在 {bad[-1]:#x}'
+    return text
 
 
 def wipe_bytes(src, name):
