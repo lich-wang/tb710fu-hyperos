@@ -7,7 +7,8 @@ Every change and its reason is listed in docs/porting.md ("框架侧"). In short
               (double tap to wake goes through the vendor touchstub, #119); services.jar patched: the refresh rate is
               capped to a rate the Lenovo panel can sense the pen at while the pen is in use (tb/penrate.py, #160);
               the Lenovo audio HAL is told the screen orientation (ro.audio.monitorRotation + Lenovo's
-              "screen_rotation="), so it swaps left and right in upside-down landscape (tb/audiorotation.py);
+              "screen_rotation="), so it swaps left and right in upside-down landscape (tb/audiorotation.py); the Lenovo Tab Pen Plus shows as a
+              connected stylus in Settings "Stylus and keyboard" (tb/stylusids.py, #215);
               microphone privacy and volume mute state drive the Lenovo keyboard's microphone and volume mute
               indicators through the vendor HAL (tb/keyboardled.py, #195);
               priv-app/HTMLViewer patched and re-signed: Settings' "My device" shows the Lenovo specifications
@@ -34,7 +35,7 @@ import errno, glob, json, os, re, shutil, stat, subprocess, sys, tarfile, time, 
 from pathlib import Path
 from xml.dom import minidom
 
-from . import aikeyzh, audiorotation, devicespecs, face, keyboardled, layout, micmute, miuicamera, miuiinput, miuiservices, penrate
+from . import aikeyzh, audiorotation, devicespecs, face, keyboardled, layout, micmute, miuicamera, miuiinput, miuiservices, penrate, stylusids
 from .vendor import DISPLAYFEATURE_VERSIONS, PEN_FEATURES
 from .backup import file_sha256
 from .sources import WORK, SourceError
@@ -636,6 +637,25 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     else:
         print(f'  ⚠ 屏幕方向通知补丁跳过（{ar["reason"]}）：倒着横拿时左右声道是反的', flush=True)
         changes['system'].append(f'屏幕方向通知补丁跳过：{ar["reason"]}')
+    # Xiaomi Settings knows a stylus only by its Xiaomi vendor / product IDs: give the Lenovo Tab Pen Plus the IDs of
+    # the first Xiaomi Smart Pen in system_server's device list, so "Stylus and keyboard" shows it connected (#215)
+    print('  system：设置「手写笔与键盘」里显示联想手写笔（apktool 解包 services.jar 的 dex → 补丁 → 重新打包）…', flush=True)
+    si = stylusids.build(sjar, sjar + '.tb710fu', os.path.join(out, 'stylusids'))
+    if si['patched']:
+        os.replace(sjar + '.tb710fu', sjar)
+        sfw = os.path.dirname(sjar)
+        stale = [sjar + '.fsv_meta', sjar + '.prof', sjar + '.prof.fsv_meta']
+        for arch in glob.glob(os.path.join(sfw, 'oat', '*')):
+            stale += [os.path.join(arch, f'services.{x}{m}') for x in ('odex', 'vdex', 'art') for m in ('', '.fsv_meta')]
+        si['removed'] = sorted(os.path.relpath(f, S.root) for f in stale if os.path.isfile(f))
+        for f in stale:
+            if os.path.isfile(f):
+                os.remove(f)
+        changes['system'].append(f'framework/services.jar：联想 Tab Pen Plus（17ef:617f）在 system_server 的输入设备列表里用小米灵感触控笔的 ID，'
+                                 f'「手写笔与键盘」显示已连接（#215，{si["dex"]}）' + ('，去掉旧的 ' + '、'.join(si['removed']) if si['removed'] else ''))
+    else:
+        print(f'  ⚠ 联想手写笔显示补丁跳过（{si["reason"]}）：「手写笔与键盘」里仍显示没有连接手写笔', flush=True)
+        changes['system'].append(f'联想手写笔显示补丁跳过：{si["reason"]}')
     # The Lenovo keyboard exposes neither mute indicator as a Linux LED, but Lenovo's original vendor HAL can set
     # both through /sys/.../soc:lenovo_kb/keyboard_status (type 2 is volume mute, type 3 is microphone mute).
     # AOSP's KeyboardLedController reacts to microphone privacy and stream mute changes; pass both states to the
@@ -883,7 +903,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
 
     # images
     res = {'xiaomi': xiaomi_dir, 'version': info['version'], 'find_device': keep_finddevice, 'debug': debug,
-           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'penrate': pr, 'audiorotation': ar, 'keyboardled': led, 'devicespecs': ds,
+           'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'penrate': pr, 'audiorotation': ar, 'stylusids': si, 'keyboardled': led, 'devicespecs': ds,
            'aikeyzh': {'apk': aikeyzh.APK, 'target': aikeyzh.TARGET, 'strings': len(aikeyzh.LABELS),
                        'settings_apk': aikeyzh.SETTINGS_APK, 'settings_target': aikeyzh.SETTINGS_TARGET,
                        'settings_strings': len(aikeyzh.SETTINGS_LABELS)},
