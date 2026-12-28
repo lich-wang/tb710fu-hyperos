@@ -741,11 +741,13 @@ def apply_refresh_switch(img):
 
 
 # Custom color temperature (#220): with ro.vendor.colorpick_adjust the Xiaomi Settings color temperature card offers a
-# color wheel next to warm / natural / cool and stores the picked color as screen_color_level = 0xFFRRGGBB;
-# ro.vendor.all_modes.colorpick_adjust keeps the card usable in every color mode. yupei sets both in its odm
-# build.prop (labelled vendor_displayfeature_prop, which the Lenovo vendor does not have); the miui-services patch
-# turns the color into the AOSP color matrix (miuiservices.py).
-COLORPICK_PROPS = (b'ro.vendor.colorpick_adjust', b'ro.vendor.all_modes.colorpick_adjust')
+# color wheel next to warm / natural / cool and stores the picked color as screen_color_level = 0xFFRRGGBB. yupei sets
+# it in its odm build.prop (labelled vendor_displayfeature_prop, which the Lenovo vendor does not have); the
+# miui-services patch turns the color into the AOSP color matrix (miuiservices.py). yupei's
+# ro.vendor.all_modes.colorpick_adjust is left out on purpose: with it DisplayFeatureManagerService's settings observer
+# sends level changes only to the Xiaomi HAL (setScreenEffect 23) and no longer calls handleScreenSchemeChange, which
+# is where the patch hooks in, so warm / cool / custom would stop changing the screen until the next reboot.
+COLORPICK_PROPS = (b'ro.vendor.colorpick_adjust',)
 
 
 def apply_colorpick(img):
