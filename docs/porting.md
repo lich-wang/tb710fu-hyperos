@@ -150,7 +150,10 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
     联想原厂 ZUXOS 的 `ZuiModeManagerService.setTouchWorkMode` 在游戏开始 / 结束时往联想触摸驱动的 `/proc/game_mode` 写 `1`/`0`
     （lwky 旧包的 rc 也把小米「高触控采样率」接到这个节点）。touchstub 把模式 0 也接到 `/proc/game_mode`，读写方式同双击；
     这个节点和 `/proc/gesture_control` 一样是普通 proc 文件，策略不用改。驱动里游戏模式具体改了什么（采样率、防误触）没核对；
-    安全中心「高级设置」里的跟手度、灵敏度等是模式 10000 以后的项，仍返回 -1。真机未测
+    安全中心「高级设置」里的跟手度、灵敏度等是模式 10000 以后的项，仍返回 -1。
+    真机（12/28，参考平板，植物大战僵尸 3 从游戏空间启动）：进游戏时安全中心 `setTouchMode(0, 1)` 成功，退出时 `resetTouchMode(0)`（display 0）成功；
+    同时下发的模式 1、2、3、7 返回 -1（预期），对 display 1 的 reset 也返回 -1（平板只有一块触摸屏），只多一条错误日志。
+    shell 读不到 `/proc/game_mode`（proc 权限），节点值以服务返回成功为准；手感差别没比较。
   - 充电保护（#207）：安全中心（MIUISecurityCenterPad）的「始终充电保护」只在 `persist.vendor.smartchg` 第 4 位（16）为 1 时出现，
     开启时经 `miui.util.IMiCharge.setMiChargePath("smart_chg", (80 << 16) | 0x11)` 发给 `vendor.xiaomi.hardware.micharge.IMiCharge/default`（AIDL V2），
     关闭写 `0x10`；小米的 HAL 写小米充电驱动，联想 vendor 两者都没有。联想原厂的充电保护（ZUXOS 设置）在 system_server 里调联想电池 HAL
