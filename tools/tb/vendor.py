@@ -1096,7 +1096,8 @@ def build(lenovo_dir=None):
     with open(os.path.join(lenovo_dir, 'lenovo.json')) as f:
         info = json.load(f)
     errs = lenovo.verdict(info)
-    if not errs and os.path.exists(os.path.join(lenovo_dir, 'vendor.img')):
+    vpart = info.get('partitions', {}).get('vendor', {})
+    if not errs and 'ours' not in vpart and os.path.exists(os.path.join(lenovo_dir, 'vendor.img')):
         # pulls made before lenovo.ours existed have no record: look at the image itself
         mine = lenovo.ours(os.path.join(lenovo_dir, 'vendor.img'))
         if mine:

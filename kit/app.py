@@ -664,6 +664,12 @@ def lenovo_parts():
                 info = json.load(f)
         except (OSError, ValueError):
             continue
+        vpart = info.get('partitions', {}).get('vendor', {})
+        if 'ours' not in vpart:         # pulled before lenovo.ours existed: a vendor of this project's build is no use
+            try:
+                vpart['ours'] = lenovo.ours(os.path.join(os.path.dirname(p), 'vendor.img'))
+            except Exception:
+                vpart['ours'] = []      # vendor will check again and say why
         if not lenovo.verdict(info):
             ready.append(p)
     return ready

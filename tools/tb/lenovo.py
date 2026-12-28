@@ -61,20 +61,24 @@ def is_lenovo(props):
 # its own changes already there and skips them (the displayfeature HAL, so package refuses 144 Hz).
 OURS = re.compile(rb'\(type (tb_(?:mtdstub|touchstub|micharge|displayfeature))\)')
 OURS_HINT = ('vendor 是本项目改过的（平板上已经刷了本项目的澎湃 OS，备份是刷完以后做的），不能再拿来构建。'
-             '改用第一次刷机前做的那份完整备份（旧工具包 / 旧工作区里的 work/backup/…，用 pull --backup <目录>），'
+             '改用第一次刷机前做的那份完整备份（旧工具包 / 旧工作区里的 work/backup/…，用 pull --backup <目录>；'
+             '工具包：把那份备份拷进新工具包的 work/backup，并把刷完以后做的那份移出 work/backup），'
              '或者联想国行官方 9008 包（pull --package <包>）。'
              '只是升级已经刷好的平板：在原来的工作区重新构建、flash --stage upgrade；换了工作区先 flash --stage adopt')
 
 
 def ours(path):
-    """Names of this project's vendor policy types found in the image at `path` (empty for a Lenovo stock vendor)."""
-    found = set()
+    """Names of this project's policy types in the vendor image's vendor_sepolicy.cil (empty for Lenovo stock).
+
+    Reads the file through the file system, not the raw image: free blocks can still hold an old build's policy
+    (restore-stock writes super in pieces and leaves the gaps as they were)."""
+    from .vendor import SEPOLICY, read_regular      # vendor imports this module
     with open(path, 'rb') as f:
-        prev = b''
-        for b in iter(lambda: f.read(64 << 20), b''):
-            found.update(m.decode() for m in OURS.findall(prev[-64:] + b))
-            prev = b
-    return sorted(found)
+        fs, _ = layout.fs_type(f.read(4096))
+    if fs != 'ext4':                                # this project only ever edits an ext4 vendor
+        return []
+    cil = read_regular(path, SEPOLICY) or b''
+    return sorted({m.decode() for m in OURS.findall(cil)})
 
 
 def extract_super(super_path, slot, out):
