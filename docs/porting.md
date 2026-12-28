@@ -218,6 +218,10 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
   - odm、vendor_dlkm、system_dlkm 原样；四个镜像都去掉了 AVB footer，由构建重签；
   - 用 CN 414 实测：3820 个条目里只有 fstab 不同，`e2fsck -fn` 干净，vendor 从 1.8 GB 变成 2.0 GB（拆开共用块后多出约 250 MB）；
   - 第一版不加小米 HAL。
+  - `vendor.qesdk-securitymgr` 的 seccomp 规则 `/etc/seccomp_policy/qesdksec.policy` 补一行 `lseek: 1`（#218）：联想 414、495 的这份规则都缺 lseek
+    （同目录给普通服务用的 `qesdk.policy` 有），服务一启动就被 minijail 杀掉（`libminijail: blocked syscall: lseek`），init 每 5 秒左右重启一次；
+    测试者平板上一个正在退出的实例卡在 `smcinvoke_release`（D 状态），之后每次休眠都冻结失败、一夜掉电多。只加这一行，文件其余不动，
+    只验证了 lseek（这份规则比 `qesdk.policy` 还少 exit_group、rt_sigreturn、tgkill 等，日志里没见到被拦，先不加）；已有 lseek 或没有这份文件时跳过，结果记在 vendor.json 的 `qesdksec_lseek`；
 - **#7（框架侧）✅**：`tb710fu.py framework [--no-finddevice] [--debug]`，用 erofs-utils 解包再重新打包（每个文件的 uid、gid、mode 和 SELinux 标签都取自小米原镜像，新加的文件指定从哪个文件取）。
   - **system**：
     - `build.prop` 注掉 `media.settings.xml`（联想 vendor 没有 `media_profiles_vendor.xml`，zygote 会 abort）；
