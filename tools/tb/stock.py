@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 
 from . import layout
 from . import avb, backup as backup_mod, check
-from .flash import UNIQUE, confirm, file_sha256, forget_record, overlaps, raw_vbmeta, short_serial
+from .flash import UNIQUE, confirm, file_sha256, forget_record, overlaps, raw_vbmeta, short_serial, write_verified
 from .sources import WORK, SourceError, aria2_cmd
 
 TABLE = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stock_495.json')))
@@ -347,14 +347,7 @@ def write_at(src, lun, start, path, work, what, pad_to=None):
         path, n = padded, size
     want = file_sha256(path)
     print(f'  写 {what}（LUN{lun} 扇区 {start}，{n / 2**20:.1f} MiB）…', flush=True)
-    src.edl('ws', start, path, f'--lun={lun}')
-    back = os.path.join(work, 'readback.bin')
-    src.read_sectors(lun, start, n // SS, back)
-    got = file_sha256(back, n) if os.path.getsize(back) >= n else None
-    os.remove(back)
-    if got != want:
-        raise SourceError(f'{what} 读回不一致：已停止，平板留在 9008。把这段输出原样保存、发出来，不要开机')
-    print(f'    读回一致（sha256 {want[:16]}…）', flush=True)
+    write_verified(src, lun, start, path, n, want, what, work)     # re-reads / rewrites once on a mismatch (#240)
 
 
 def full_backup(serial, src, backup_dir=None):

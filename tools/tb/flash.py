@@ -254,45 +254,62 @@ class Writer:
         os.remove(z)
 
     def _write_checked(self, name, p, path, n, want):
-        """Write `path` to partition `p` and read it back (#239). On a mismatch read back once more (the read may be
-        what failed), then write the same file once more (what the person already agreed to) before giving up:
-        after a long USB transfer one bad pass happens, and a second pass in the same 9008 session usually works."""
         self._ws(p, path)
-        diff = self.verify(name, p, n, want, path)
-        if diff is None:
-            return
-        print(f'    读回不一致（{diff}）：再读一次', flush=True)
-        diff = self.verify(name, p, n, want, path)
-        if diff is None:
-            print('    第二次读回一致：上一次是读的时候出错，写入没问题', flush=True)
-            return
-        print(f'    还是不一致（{diff}）：同一份文件再写一次', flush=True)
-        self.src.edl('ws', p['start'], path, f'--lun={p["lun"]}')
-        diff = self.verify(name, p, n, want, path)
-        if diff is None:
-            print('    重写后读回一致', flush=True)
-            return
-        raise SourceError(f'{name} 写了两次、读回都和写入的不一致（{diff}）：已停止，平板留在 9008（没有复位）。'
-                          '先把这段输出原样保存、发出来，不要开机，也别急着重试写入。'
-                          '写回备份的办法：拔线 → 长按电源 15–20 秒关机 → 按住音量+插线重新进 9008 → '
-                          'tb710fu.py restore --dry-run，再 tb710fu.py restore（restore 要重新进 9008 才能读到芯片序列号）。'
-                          '电脑认不出平板（Windows“未知 USB 设备”/ 代码 43）时：拔线 → 同时按住电源 + 音量- 约 15 秒 → '
-                          '松手等 3 秒 → 按住音量+ 插线并保持约 15 秒（docs/testing.md）；换个 USB 口、别用扩展坞')
+        write_verified(self.src, p['lun'], p['start'], path, n, want, name, self.work, written=True)
 
     def verify(self, name, p, n, want, path=None):
-        """None when the `n` bytes at `p` read back as `want`; otherwise a short description of the difference
-        (compared against `path` in 1 MiB pieces, so a report tells a short read from scattered damage)."""
-        back = os.path.join(self.work, f'readback-{name}.bin')
+        """None when the `n` bytes at `p` read back as `want`, else a description of the difference."""
+        return read_back(self.src, p['lun'], p['start'], n, want, name, self.work, path)
+
+
+def read_back(src, lun, start, n, want, name, work, path=None):
+    """None when the `n` bytes at `start` read back as `want`; otherwise a short description of the difference
+    (compared against `path` in 1 MiB pieces, so a report tells a short read from scattered damage). An edl error
+    while reading counts as a difference too: a flaky USB read is what the retry is for."""
+    back = os.path.join(work, f'readback-{name}.bin')
+    try:
         try:
-            self.src.read_sectors(p['lun'], p['start'], n // layout.SECTOR, back)
-            size = os.path.getsize(back) if os.path.exists(back) else 0
-            if size >= n and file_sha256(back, n) == want:
-                print(f'    读回一致（sha256 {want[:16]}…）', flush=True)
-                return None
-            return describe_difference(path, back, n) if path else f'读回 {size} 字节'
-        finally:
-            if os.path.exists(back):
-                os.remove(back)
+            src.read_sectors(lun, start, n // layout.SECTOR, back)
+        except SourceError as e:
+            return f'读回时 edl 出错：{str(e).splitlines()[0]}'
+        size = os.path.getsize(back) if os.path.exists(back) else 0
+        if size >= n and file_sha256(back, n) == want:
+            print(f'    读回一致（sha256 {want[:16]}…）', flush=True)
+            return None
+        return describe_difference(path, back, n) if path else f'读回 {size} 字节'
+    finally:
+        if os.path.exists(back):
+            os.remove(back)
+
+
+def write_verified(src, lun, start, path, n, want, name, work, written=False):
+    """Write `path` (n bytes, sha256 `want`) at `start` and read it back (#239, #240). On a mismatch read back once
+    more (the read may be what failed), then write the same file to the same place once more (what the person
+    already agreed to) before giving up: after a long USB transfer one bad pass happens, and a second pass in the
+    same 9008 session usually works. An edl error while writing still stops at once. written=True: the first
+    write was already done by the caller."""
+    if not written:
+        src.edl('ws', start, path, f'--lun={lun}')
+    diff = read_back(src, lun, start, n, want, name, work, path)
+    if diff is None:
+        return
+    print(f'    读回不一致（{diff}）：再读一次', flush=True)
+    diff = read_back(src, lun, start, n, want, name, work, path)
+    if diff is None:
+        print('    第二次读回一致：推测上一次是读的时候出错', flush=True)
+        return
+    print(f'    还是不一致（{diff}）：同一份文件再写一次', flush=True)
+    src.edl('ws', start, path, f'--lun={lun}')
+    diff = read_back(src, lun, start, n, want, name, work, path)
+    if diff is None:
+        print('    重写后读回一致', flush=True)
+        return
+    raise SourceError(f'{name} 写了两次、读回都和写入的不一致（{diff}）：已停止，平板留在 9008（没有复位）。'
+                      '先把这段输出原样保存、发出来，不要开机，也别急着重试写入。'
+                      '写回备份的办法：拔线 → 长按电源 15–20 秒关机 → 按住音量+插线重新进 9008 → '
+                      'tb710fu.py restore --dry-run，再 tb710fu.py restore（restore 要重新进 9008 才能读到芯片序列号）。'
+                      '电脑认不出平板（Windows“未知 USB 设备”/ 代码 43）时：拔线 → 同时按住电源 + 音量- 约 15 秒 → '
+                      '松手等 3 秒 → 按住音量+ 插线并保持约 15 秒（docs/testing.md）；换个 USB 口、别用扩展坞')
 
 
 def describe_difference(want_path, got_path, n, piece=1 << 20):
