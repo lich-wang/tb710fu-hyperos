@@ -164,8 +164,10 @@ def identity(src, prof):
             prof['errors'].append(f'芯片 HWID {src.sahara["hwid"]} 与 TB710FU（{REF_HWID}）不同')
         if src.sahara.get('pk_hash') and src.sahara['pk_hash'] != REF_PK_HASH:
             prof['warnings'].append('OEM 签名公钥（PK hash）与参考 TB710FU 不同，可能是别的型号')
-        if not src.sahara:
-            prof['warnings'].append('这次 edl 没打印芯片信息（firehose 已在运行），HWID 未核对')
+        if not src.sahara.get('chip_serial'):
+            # without it the profile would be filed under the wrong name and backup / flash could not match it (#222)
+            prof['errors'].append('这次 edl 没打印芯片信息（9008 会话之前已经用过，firehose 还在跑），认不出是哪台平板：'
+                                  '拔线，长按电源 15–20 秒关机，再按住音量+插线重新进 9008，然后重跑 check')
     else:
         for k in ('ro.product.model', 'ro.product.device', 'ro.product.vendor.model', 'ro.build.display.id',
                   'ro.build.version.incremental', 'ro.build.version.release', 'ro.vendor.build.fingerprint',
