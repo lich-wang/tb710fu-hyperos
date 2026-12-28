@@ -162,6 +162,9 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
     打开后由安全中心的 SideRoadChargeManager 决定时机（插着适配器、在游戏等场景里、电量不低于触发电量），开始时写 `smart_chg = 0x401`、结束（拔线、离开场景、关开关）写 `0x400`。
     vendor 加 `persist.vendor.smart.bypass.plus=0,80`（默认关、80% 起，只读；安全中心回写会被拒，它会吞掉这个错误），IMiCharge 服务收到 0x401 后
     调联想 HAL `setBatteryChargeDisabled(true)` 一直到 0x400（不论充电保护上限）；电量掉到 20% 以下（适配器带不动负载）自动退出旁路、恢复充电。
+    读不到电量连续 3 次也退出旁路。旁路状态只在内存里：服务重启后恢复充电（安全中心仍以为开着，偏安全）。
+    安全中心按 `getMiChargePath("sconfig")`（小米温控场景，游戏时由小米温控写）判断场景；联想 vendor 没有，服务返回空 → 场景 -1，而属性里没写场景列表时
+    它认为「所有场景」都可以：所以这里的旁路是「插着适配器、电量 ≥ 触发电量、开关开着」就生效，不分是否在玩游戏（推测，按反编译）。
     `getMiChargePath("smart_chg")` 仍只返回充电保护的值。真机未测：开关是否出现、游戏里是否触发、联想 HAL 停充时电池是否真的不放电。
     三个服务共用 `vendor.py` 的 `apply_stub`：所有检查在第一次写入前做完，vendor 里已有同名服务、文件、类型或属性就原样保留并说明原因。
     AOD（息屏显示）不做：屏是 LCD，联想原厂 `ro.vendor.config.lgsi.aod.support=0`。

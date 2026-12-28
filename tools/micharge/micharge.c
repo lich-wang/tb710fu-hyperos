@@ -218,6 +218,7 @@ static void *worker(void *unused) {
     (void)unused;
     int applied_limit = -1;   /* the limit the firmware range was last set for, -1 = unknown */
     int disabled = -1;        /* charging disabled by us, -1 = unknown */
+    int unread = 0;           /* loops in a row the level could not be read during bypass */
 
     LOGI("started: charging allowed, firmware range reset until smart_chg is set");
     /* without epoll the loop still waits on the wake fd with poll(): no uevents, but never a busy loop */
@@ -251,12 +252,19 @@ static void *worker(void *unused) {
         int want = 0;
         int bypass = atomic_load(&g_bypass);
         int level = (limit || bypass) ? capacity() : -1;
-        if (bypass && level >= 0 && level < BYPASS_FLOOR) {
-            /* the battery is running down under the load: charge again until Security Center asks anew */
+        unread = (bypass && level < 0) ? unread + 1 : 0;
+        if (bypass && ((level >= 0 && level < BYPASS_FLOOR) || unread >= 3)) {
+            /* the battery is running down under the load (or the level cannot be watched): charge again until
+               Security Center asks anew */
             int one = 1;
-            if (atomic_compare_exchange_strong(&g_bypass, &one, 0))
-                LOGI("level %d%% below %d%%: bypass charging ended", level, BYPASS_FLOOR);
+            if (atomic_compare_exchange_strong(&g_bypass, &one, 0)) {
+                if (level >= 0)
+                    LOGI("level %d%% below %d%%: bypass charging ended", level, BYPASS_FLOOR);
+                else
+                    LOGI("level unreadable: bypass charging ended");
+            }
             bypass = 0;
+            unread = 0;
         }
         if (bypass) {
             want = 1;
@@ -274,12 +282,14 @@ static void *worker(void *unused) {
             if (want != disabled)
                 LOGI("level %d%%, limit %d%%: charging %s", level, limit, want ? "stopped" : "allowed");
         }
+        if (want != disabled && !want && !limit && disabled > 0)
+            LOGI("charging allowed");
         if (want != disabled && set_charge_disabled(want) == 0)
             disabled = want;
 
         struct epoll_event got[2];
-        /* every minute, and every 10 s while a HAL call is still failing */
-        int timeout = (applied_limit == limit && disabled == want) ? 60000 : 10000;
+        /* every minute, and every 10 s while a HAL call is still failing or the level cannot be read in bypass */
+        int timeout = (applied_limit == limit && disabled == want && !unread) ? 60000 : 10000;
         int n;
         if (ep >= 0) {
             n = epoll_wait(ep, got, 2, timeout);
