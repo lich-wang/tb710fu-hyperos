@@ -164,8 +164,10 @@ def identity(src, prof):
             prof['errors'].append(f'芯片 HWID {src.sahara["hwid"]} 与 TB710FU（{REF_HWID}）不同')
         if src.sahara.get('pk_hash') and src.sahara['pk_hash'] != REF_PK_HASH:
             prof['warnings'].append('OEM 签名公钥（PK hash）与参考 TB710FU 不同，可能是别的型号')
-        if not src.sahara:
-            prof['warnings'].append('这次 edl 没打印芯片信息（firehose 已在运行），HWID 未核对')
+        if not src.sahara.get('chip_serial'):
+            # without it the profile would be filed under the wrong name and backup / flash could not match it (#222)
+            prof['errors'].append('这次 edl 没打印芯片信息（多半是 9008 会话之前已经用过，firehose 还在跑），认不出是哪台平板：'
+                                  '拔线，长按电源 15–20 秒关机，再按住音量+插线重新进 9008，然后重跑 check')
     else:
         for k in ('ro.product.model', 'ro.product.device', 'ro.product.vendor.model', 'ro.build.display.id',
                   'ro.build.version.incremental', 'ro.build.version.release', 'ro.vendor.build.fingerprint',
@@ -245,7 +247,9 @@ def save(prof):
     path = os.path.join(d, f'{ident}-{time.strftime("%Y%m%d-%H%M%S")}.json')
     if os.path.dirname(os.path.abspath(path)) != os.path.abspath(d):
         raise ValueError(f'设备档案路径不在 {d} 里：{path}')
-    for p in (path, os.path.join(d, 'latest.json')):
+    stale = dev.get('source') == 'edl' and not dev.get('chip_serial')
+    # a 9008 check without the chip serial (stale session) says nothing about the tablet: keep the last good latest.json
+    for p in ((path,) if stale else (path, os.path.join(d, 'latest.json'))):
         with open(p, 'w') as f:
             json.dump(prof, f, ensure_ascii=False, indent=1)
     return path

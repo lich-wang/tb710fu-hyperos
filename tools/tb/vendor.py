@@ -681,8 +681,9 @@ def apply_qesdksec_lseek(img):
     return f'已应用：{QESDKSEC_POLICY} 加 lseek: 1'
 
 
-def apply_refresh_switch(img):
-    """Restore yupei's switch and label it with Lenovo's readable display property type (#97)."""
+def apply_display_bools(img, keys, what):
+    """Set boolean properties to true in vendor build.prop, each labelled exactly with Lenovo's display property type
+    (vendor_display_prop: appdomain, system_server and SurfaceFlinger may read it). Both files are checked first."""
     files = {}
     with tempfile.TemporaryDirectory() as tmp:
         for path in ('/build.prop', PROPERTY_CONTEXTS):
@@ -703,38 +704,59 @@ def apply_refresh_switch(img):
     device = [v.strip() for k, _, v in props if k.strip() == b'ro.product.vendor.device']
     if device != [b'TB710FU']:
         return '跳过：vendor 机型不匹配或不唯一'
-    values = [v.strip() for k, _, v in props if k.strip() == FPS_SWITCH]
-    if values and values != [b'true']:
-        return '跳过：刷新率开关已有其他值或重复定义'
-
     rules = [line.split() for line in files[PROPERTY_CONTEXTS].splitlines() if line.strip()]
     anchors = [r[1:] for r in rules if r[0] == b'ro.vendor.display.']
     if len(anchors) != 1 or anchors[0] not in ([DISPLAY_PROP], [DISPLAY_PROP, b'prefix'],
                                                [DISPLAY_PROP, b'prefix', b'string']):
         return '跳过：未找到唯一的联想显示属性前缀映射'
-    exact_rule = [FPS_SWITCH, DISPLAY_PROP, b'exact', b'bool']
-    existing = [r for r in rules if r[0] == FPS_SWITCH]
-    if existing and existing != [exact_rule]:
-        return '跳过：刷新率开关已有其他属性映射或重复定义'
-    for rule in rules:
-        name = rule[0]
-        if (name not in (b'ro.vendor.', FPS_SWITCH) and name.startswith(b'ro.vendor.') and
-                FPS_SWITCH.startswith(name) and rule[2:3] != [b'exact']):
-            return '跳过：已有更具体的 vendor 属性前缀覆盖刷新率开关'
 
-    # Validate both halves before changing either file. A failed write aborts the temporary image build.
+    # Validate everything before changing either file. A failed write aborts the temporary image build.
     additions = []
-    if not values:
-        additions.append(('/build.prop', FPS_SWITCH + b'=true'))
-    if not existing:
-        additions.append((PROPERTY_CONTEXTS, b' '.join(exact_rule)))
-    for path, line in additions:
-        original = files[path]
-        newline = b'' if original.endswith(b'\n') else b'\n'
-        replace_file(img, path, original + newline + line + b'\n')
+    for key in keys:
+        values = [v.strip() for k, _, v in props if k.strip() == key]
+        if values and values != [b'true']:
+            return f'跳过：{what}（{key.decode()}）已有其他值或重复定义'
+        exact_rule = [key, DISPLAY_PROP, b'exact', b'bool']
+        existing = [r for r in rules if r[0] == key]
+        if existing and existing != [exact_rule]:
+            return f'跳过：{what}（{key.decode()}）已有其他属性映射或重复定义'
+        for rule in rules:
+            name = rule[0]
+            if (name not in (b'ro.vendor.', key) and name.startswith(b'ro.vendor.') and
+                    key.startswith(name) and rule[2:3] != [b'exact']):
+                return f'跳过：已有更具体的 vendor 属性前缀覆盖{what}（{key.decode()}）'
+        if not values:
+            additions.append(('/build.prop', key + b'=true'))
+        if not existing:
+            additions.append((PROPERTY_CONTEXTS, b' '.join(exact_rule)))
+    for path in ('/build.prop', PROPERTY_CONTEXTS):
+        lines = [line for p, line in additions if p == path]
+        if lines:
+            original = files[path]
+            newline = b'' if original.endswith(b'\n') else b'\n'
+            replace_file(img, path, original + newline + b'\n'.join(lines) + b'\n')
     if not additions:
         return '已存在：属性值和标签均匹配'
-    return '已应用：' + '、'.join(path for path, _ in additions)
+    return '已应用：' + '、'.join(sorted({path for path, _ in additions}))
+
+
+def apply_refresh_switch(img):
+    """Restore yupei's switch and label it with Lenovo's readable display property type (#97)."""
+    return apply_display_bools(img, (FPS_SWITCH,), '刷新率开关')
+
+
+# Custom color temperature (#220): with ro.vendor.colorpick_adjust the Xiaomi Settings color temperature card offers a
+# color wheel next to warm / natural / cool and stores the picked color as screen_color_level = 0xFFRRGGBB. yupei sets
+# it in its odm build.prop (labelled vendor_displayfeature_prop, which the Lenovo vendor does not have); the
+# miui-services patch turns the color into the AOSP color matrix (miuiservices.py). yupei's
+# ro.vendor.all_modes.colorpick_adjust is left out on purpose: with it DisplayFeatureManagerService's settings observer
+# sends level changes only to the Xiaomi HAL (setScreenEffect 23) and no longer calls handleScreenSchemeChange, which
+# is where the patch hooks in, so warm / cool / custom would stop changing the screen until the next reboot.
+COLORPICK_PROPS = (b'ro.vendor.colorpick_adjust',)
+
+
+def apply_colorpick(img):
+    return apply_display_bools(img, COLORPICK_PROPS, '自定义色温')
 
 
 # Dolby (#173). The Lenovo vendor keeps its whole DAX3 stack (libswdap, DMS, /etc/dolby/dax-default.xml), but the
@@ -1083,6 +1105,7 @@ def edit_vendor(src, dest, product=None):
     pen_status = apply_pen_init(dest)
     qesdksec_status = apply_qesdksec_lseek(dest)
     refresh_status = apply_refresh_switch(dest)
+    colorpick_status = apply_colorpick(dest)
     mtd_status = apply_stub(dest, MTD)
     touch_status = apply_stub(dest, TOUCH)
     micharge_status = apply_stub(dest, MICHARGE)
@@ -1107,6 +1130,7 @@ def edit_vendor(src, dest, product=None):
     if not fsck_clean(dest):
         raise SourceError('vendor: 收缩后 e2fsck 检查不干净')
     return {'file': FSTAB, 'erofs_added': added, 'pen_hid': pen_status, 'qesdksec_lseek': qesdksec_status, 'refresh_switch': refresh_status,
+            'colorpick': colorpick_status,
             'mtd_stub': mtd_status, 'touch_stub': touch_status, 'micharge': micharge_status, 'dolby': dolby_status, 'misound_stub': misound_status,
             'brightness_map': brightness_status,
             'before_sha256': hashlib.sha256(text.encode()).hexdigest(),
@@ -1206,6 +1230,8 @@ def report(out, res):
             print(f'vendor qesdk-securitymgr seccomp：{c["qesdksec_lseek"]}')
         if 'refresh_switch' in c:
             print(f'vendor 刷新率开关：{c["refresh_switch"]}')
+        if 'colorpick' in c:
+            print(f'vendor 自定义色温：{c["colorpick"]}')
         if 'mtd_stub' in c:
             print(f'vendor 查找设备空 IMTService：{c["mtd_stub"]}')
         if 'touch_stub' in c:
