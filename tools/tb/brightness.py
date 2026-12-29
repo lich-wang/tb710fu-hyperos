@@ -276,8 +276,8 @@ def lenovo_arrays(product_img, work):
 def package_overlay(name, package, values, work, priority=DEFAULT_PRIORITY, what='overlay', target='android'):
     """Signed static overlay APK (path) targeting `target` (default android) with the given res/values/<file>
     contents. The zip is written with fixed timestamps and stored entries before zipalign / apksigner, so the
-    result depends only on apktool's aapt2 and the inputs. Also used by tb/micmute.py (#171) and
-    tb/aikeyzh.py (#188)."""
+    result depends only on apktool's aapt2 and the inputs. Also used by tb/micmute.py (#171),
+    tb/aikeyzh.py (#188) and tb/stylusids.py (#215)."""
     t = miuicamera.tools()
     for n in ('testkey.pk8', 'testkey.x509.pem'):
         if not os.path.isfile(os.path.join(miuicamera.KEY_DIR, n)):
@@ -289,7 +289,12 @@ def package_overlay(name, package, values, work, priority=DEFAULT_PRIORITY, what
     with open(os.path.join(src, 'apktool.yml'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(APKTOOL_YML.replace(f'apkFileName: {NAME}.apk', f'apkFileName: {name}.apk'))
     for fn, xml in values.items():
-        with open(os.path.join(src, 'res', 'values', fn), 'w', encoding='utf-8', newline='\n') as f:
+        # a bare file name goes to res/values; "values-<qualifiers>/<file>" to that folder (tb/stylusids.py)
+        path = os.path.join(src, 'res', *fn.split('/')) if '/' in fn else os.path.join(src, 'res', 'values', fn)
+        if '/' in fn and (fn.count('/') != 1 or not fn.startswith('values-')):
+            raise SourceError(f'{what}：资源文件名 {fn} 不对')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
             f.write(xml)
     built = os.path.join(work, 'built.apk')
     miuicamera.run([t['apktool'], 'b', '-o', built, src], f'apktool 打包{what}')

@@ -18,13 +18,20 @@ manager takes KEYCODE_BUTTON_STYLUS_PRIMARY and the stylus remote control reacts
 196 / 197; the Lenovo pen sends none of them. Only these Java objects change; the native input reader keeps the real IDs, so the Lenovo key layout
 (Vendor_17ef_Product_617f.kl: back, screenshot, home, recents) still applies.
 
+No Xiaomi pen has a single key, and the drawing (MiuiStylusPen in SecurityCoreAdd) always cycles two labels,
+"速记键" and "截图键", at two points on the rocker. A static product overlay for com.miui.securitycore
+(TB710FUStylusOneKeyOverlay) gives both labels the same text ("按键" / "按鍵" / "Button", in every locale the app has)
+and puts the second point where the first one is (stylus_diagram_demo_second_x_ratio = first, read from the official
+APK for each folder that has it), so the page shows one key. The app declares no <overlayable>, so a preinstalled
+overlay may change these; SecurityCoreAdd uses the two strings only in that drawing.
+
 Like the other dex patches only the dex with InputManagerService goes through apktool (the new class is added to the
 same dex); the jar is the original one entry by entry with only that dex replaced, then zipalign. When an anchor is
 missing (another Xiaomi version) nothing is patched and framework.json says why.
 """
 import hashlib, os, re, shutil, zipfile
 
-from . import miuicamera
+from . import brightness, miuicamera
 from .sources import SourceError
 
 IMS = 'com/android/server/input/InputManagerService.smali'
@@ -115,5 +122,64 @@ def build(jar, out_jar, work):
         res.update(patched=True, dex=dex, output_sha256=hashlib.sha256(open(out_jar, 'rb').read()).hexdigest(),
                    tools=miuicamera.versions(t))
         return res
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+OVERLAY_NAME = 'TB710FUStylusOneKeyOverlay'
+OVERLAY_APK = f'overlay/{OVERLAY_NAME}.apk'
+OVERLAY_PACKAGE = 'org.tb710fu.overlay.stylusonekey'
+OVERLAY_TARGET = 'com.miui.securitycore'
+LABEL_KEYS = ('stylus_btn_quick_write', 'stylus_btn_screen_shot')
+LABELS = {'values': 'Button', 'values-zh-rCN': '按键', 'values-zh-rTW': '按鍵', 'values-zh-rHK': '按鍵'}
+FIRST, SECOND = 'stylus_diagram_demo_first_x_ratio', 'stylus_diagram_demo_second_x_ratio'
+
+
+def _read(path, tag, name):
+    if not os.path.isfile(path):
+        return None
+    m = re.findall(rf'<{tag} name="{name}">([^<]*)</{tag}>', open(path, encoding='utf-8').read())
+    return m[0].strip() if len(m) == 1 else None
+
+
+def build_overlay(apk, work):
+    """(overlay APK bytes, what was set) for the official SecurityCoreAdd.apk; raises Skip when the resources are not
+    the ones checked (another Xiaomi version). The work directory is removed afterwards."""
+    t = miuicamera.tools()
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    try:
+        dec = os.path.join(work, 'decoded')
+        miuicamera.run([t['apktool'], 'd', '-s', '-f', '-o', dec, apk], 'apktool 解包 SecurityCoreAdd 的资源')
+        res = os.path.join(dec, 'res')
+        values, done = {}, {}
+        for folder, label in LABELS.items():
+            path = os.path.join(res, folder, 'strings.xml')
+            if folder == 'values' or os.path.isdir(os.path.join(res, folder)):
+                if any(_read(path, 'string', k) is None for k in LABEL_KEYS):
+                    raise Skip(f'SecurityCoreAdd 的 {folder}/strings.xml 里没有 {"、".join(LABEL_KEYS)}')
+                values[f'{folder}/strings.xml' if folder != 'values' else 'strings.xml'] = (
+                    '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n' +
+                    ''.join(f'    <string name="{k}">{label}</string>\n' for k in LABEL_KEYS) + '</resources>\n')
+        for folder in sorted(os.listdir(res)):
+            if not folder.startswith('values'):
+                continue
+            path = os.path.join(res, folder, 'dimens.xml')
+            first, second = _read(path, 'dimen', FIRST), _read(path, 'dimen', SECOND)
+            if first is None and second is None:
+                continue
+            if first is None or second is None or not re.fullmatch(r'0\.\d+', first):
+                raise Skip(f'SecurityCoreAdd 的 {folder}/dimens.xml 里 {FIRST} / {SECOND} 不成对')
+            values[f'{folder}/dimens.xml' if folder != 'values' else 'dimens.xml'] = (
+                '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+                f'    <item name="{SECOND}" type="dimen" format="float">{first}</item>\n</resources>\n')
+            done[folder] = f'{second}→{first}'
+        if 'values' not in done:
+            raise Skip(f'SecurityCoreAdd 的 values/dimens.xml 里没有 {FIRST}')
+        signed = brightness.package_overlay(OVERLAY_NAME, OVERLAY_PACKAGE, values, os.path.join(work, 'pkg'),
+                                            priority=2000, what='手写笔单键 overlay', target=OVERLAY_TARGET)
+        with open(signed, 'rb') as f:
+            return f.read(), {'second_x_ratio': done, 'label_folders': sorted(f for f in LABELS if
+                                                                               f == 'values' or os.path.isdir(os.path.join(res, f)))}
     finally:
         shutil.rmtree(work, ignore_errors=True)

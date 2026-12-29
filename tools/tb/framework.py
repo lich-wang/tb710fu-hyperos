@@ -860,6 +860,23 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         f.write(aikeyzh.build_settings(os.path.join(out, 'aikeyzh-settings')))
     P.add(aikeyzh.SETTINGS_APK, meta['product']['overlay/NcmTetheringResCommon_Sys.apk'], 0o100644)
     changes['product'].append(f'{aikeyzh.SETTINGS_APK}：设置应用的 AI 键入口标签（替换官方占位符 a，#188）')
+    # The page then draws a Xiaomi pen with two key labels; the Lenovo pen has one key: one label, one point (#215)
+    if si['patched']:
+        print('  「手写笔与键盘」页：联想笔只画一个按键（overlay）…', flush=True)
+        sca = os.path.join(P.root, 'app', 'SecurityCoreAdd', 'SecurityCoreAdd.apk')
+        try:
+            if not os.path.isfile(sca):
+                raise stylusids.Skip('product 里没有 app/SecurityCoreAdd/SecurityCoreAdd.apk')
+            data, si['overlay'] = stylusids.build_overlay(sca, os.path.join(out, 'stylusonekey'))
+            with open(os.path.join(P.root, stylusids.OVERLAY_APK), 'wb') as f:
+                f.write(data)
+            P.add(stylusids.OVERLAY_APK, meta['product']['overlay/NcmTetheringResCommon_Sys.apk'], 0o100644)
+            changes['product'].append(f'{stylusids.OVERLAY_APK}：「手写笔与键盘」页的笔图只标一个“按键”'
+                                      f'（第二个点挪到第一个点：{si["overlay"]["second_x_ratio"]}，#215）')
+        except stylusids.Skip as e:
+            si['overlay'] = {'skipped': str(e)}
+            print(f'  ⚠ 手写笔单键 overlay 跳过（{e}）：页面上的笔图仍标两个按键', flush=True)
+            changes['product'].append(f'手写笔单键 overlay 跳过：{e}')
     cam_dir = os.path.join(P.root, 'priv-app', 'MiuiCamera')
     cam = os.path.join(cam_dir, 'MiuiCamera.apk')
     if not os.path.isfile(cam):
