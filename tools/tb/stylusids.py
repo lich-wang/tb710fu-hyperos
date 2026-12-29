@@ -1,7 +1,7 @@
 """Show the Lenovo Tab Pen Plus as a connected stylus in Settings "Stylus and keyboard" (#215).
 
 The Xiaomi system recognises a stylus only through InputDevice.isXiaomiStylus() (framework.jar): a fixed table of
-Xiaomi vendor / product IDs, returning the stylus generation (1 = Xiaomi Smart Pen, vendor 0x1915 product 0xeaea),
+Xiaomi vendor / product IDs, returning the stylus generation (e.g. 4 = Redmi Smart Pen, vendor 0x22 product 0x4e83),
 0 for anything else. The Settings page (com.miui.securitycore, KeyBoardAndStylusSettingsActivity) asks it for every
 input device and says "no stylus connected" while it is 0. The Lenovo Tab Pen Plus is a Bluetooth LE HID device
 (vendor 0x17ef, product 0x617f; it draws through the touch screen, the Bluetooth part only carries its buttons and
@@ -11,9 +11,11 @@ platform key (shared uid system), so neither is patched.
 Instead services.jar: InputManagerService.notifyInputDevicesChanged(InputDevice[]) gets every new device list from
 the native input reader before system_server keeps it and hands it to the apps (getInputDevice / getInputDeviceIds,
 over binder). It first calls the new class com.android.server.input.TbStylusIds (tools/tb/smali/TbStylusIds.smali),
-which gives the Lenovo pen's InputDevice objects the IDs of the first Xiaomi Smart Pen (generation 1, the plainest:
-generation 3 and above would make the Xiaomi window manager take KEYCODE_BUTTON_STYLUS_PRIMARY, 8 is the touch-film
-pen). Only these Java objects change; the native input reader keeps the real IDs, so the Lenovo key layout
+which gives the Lenovo pen's InputDevice objects the IDs of the Redmi Smart Pen (generation 4). Settings picks the pen
+drawing from the generation: 1 (and an unknown name) is the Xiaomi Focus Pen with three keys and a laser, 4 is the
+plain pen with one rocker. No Xiaomi pen has a single key like the Lenovo one. From generation 3 the Xiaomi window
+manager takes KEYCODE_BUTTON_STYLUS_PRIMARY and the stylus remote control reacts to PAGE_UP / PAGE_DOWN and keys
+196 / 197; the Lenovo pen sends none of them. Only these Java objects change; the native input reader keeps the real IDs, so the Lenovo key layout
 (Vendor_17ef_Product_617f.kl: back, screenshot, home, recents) still applies.
 
 Like the other dex patches only the dex with InputManagerService goes through apktool (the new class is added to the

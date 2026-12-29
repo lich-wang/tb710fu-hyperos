@@ -6,9 +6,10 @@
 # a fixed list of Xiaomi vendor / product IDs (framework.jar). The Lenovo Tab Pen Plus (Bluetooth LE HID, vendor 0x17ef,
 # product 0x617f) is not on it, so Settings "Stylus and keyboard" says no pen is connected. Called at the start of
 # InputManagerService.notifyInputDevicesChanged(InputDevice[]), i.e. before system_server keeps the new device list
-# that it hands to every app: the Lenovo pen's devices get the IDs of the first Xiaomi Smart Pen (vendor 0x1915,
-# product 0xeaea, isXiaomiStylus() = 1). Only these Java objects change; the native input reader keeps the real
-# IDs, so the Lenovo key layout (Vendor_17ef_Product_617f.kl) still applies. Never throws.
+# that it hands to every app: the Lenovo pen's devices get the IDs of the Redmi Smart Pen (vendor 0x22, product
+# 0x4e83, isXiaomiStylus() = 4; Settings then draws the plain one-rocker pen, not the three-key Focus Pen). Only
+# these Java objects change; the native input reader keeps the real IDs, so the Lenovo key layout
+# (Vendor_17ef_Product_617f.kl) still applies. Never throws.
 
 
 # direct methods
@@ -77,11 +78,11 @@
 
     if-ne v6, v7, :cond_next
 
-    const/16 v7, 0x1915
+    const/16 v7, 0x22
 
     invoke-virtual {v1, v5, v7}, Ljava/lang/reflect/Field;->setInt(Ljava/lang/Object;I)V
 
-    const v7, 0xeaea
+    const/16 v7, 0x4e83
 
     invoke-virtual {v2, v5, v7}, Ljava/lang/reflect/Field;->setInt(Ljava/lang/Object;I)V
 

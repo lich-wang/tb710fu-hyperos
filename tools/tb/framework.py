@@ -651,7 +651,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         for f in stale:
             if os.path.isfile(f):
                 os.remove(f)
-        changes['system'].append(f'framework/services.jar：联想 Tab Pen Plus（17ef:617f）在 system_server 的输入设备列表里用小米灵感触控笔的 ID，'
+        changes['system'].append(f'framework/services.jar：联想 Tab Pen Plus（17ef:617f）在 system_server 的输入设备列表里用 Redmi 手写笔的 ID，'
                                  f'「手写笔与键盘」显示已连接（#215，{si["dex"]}）' + ('，去掉旧的 ' + '、'.join(si['removed']) if si['removed'] else ''))
     else:
         print(f'  ⚠ 联想手写笔显示补丁跳过（{si["reason"]}）：「手写笔与键盘」里仍显示没有连接手写笔', flush=True)
