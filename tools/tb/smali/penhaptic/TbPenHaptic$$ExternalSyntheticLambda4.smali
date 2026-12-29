@@ -30,7 +30,7 @@
     .line 0
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic$$ExternalSyntheticLambda4;->f$0:Lcom/android/server/input/TbPenHaptic;
 
-    invoke-static {p0}, Lcom/android/server/input/TbPenHaptic;->$r8$lambda$EJOlPCmy2UEK5UlCt3Nvc_htv_c(Lcom/android/server/input/TbPenHaptic;)V
+    invoke-static {p0}, Lcom/android/server/input/TbPenHaptic;->$r8$lambda$vLTowkPIUR8LdeyYyasX7CusH8Y(Lcom/android/server/input/TbPenHaptic;)V
 
     return-void
 .end method

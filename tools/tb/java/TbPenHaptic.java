@@ -24,6 +24,8 @@ import android.util.Slog;
 import android.view.KeyEvent;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.UUID;
 
 /**
@@ -43,7 +45,9 @@ import java.util.UUID;
  * Here the trigger is the start of a stylus gesture and the touch chip's KEY 249 (sent while the pen is near but the
  * panel cannot sense it, i.e. at 144 Hz, before penrate.py switches to 120 Hz; not while writing at 60 / 120 Hz),
  * from InputManagerService on the input reader thread; 10 s without either stops the waveform (the pen only plays
- * it while it writes, so a late stop costs nothing; same timeout as the refresh rate cap).
+ * it while it writes, so a late stop costs nothing; same timeout as the refresh rate cap). Known limit: one stroke
+ * longer than 10 s without lifting the pen loses the haptics for its rest (no event renews it at 60 / 120 Hz); the
+ * next stroke starts them again. Settings changes apply at the next pen event; switching off stops at once.
  * Lenovo only does it in apps on a list (pen_haptic_packages); this version does it everywhere. The same
  * Settings.Global keys as Lenovo: pen_haptic_feedback (1 on / 0 off, default 1), pen_haptic_level (0..5, default 5),
  * pen_haptic_sound (default 1), pen_haptic_brush (32..36, default 32).
@@ -63,6 +67,8 @@ public final class TbPenHaptic {
     static final int TOUCH_SET_HAPTICS = 14;
     static final long IDLE_MS = 10000;
     static final int WRITE_TRIES = 5;
+    static final int DISCOVER_TRIES = 3;
+    static final byte[] STOP = {0, 0, 0, 0};
 
     private static volatile TbPenHaptic sInstance;
     private static final Object sLock = new Object();
@@ -71,18 +77,25 @@ public final class TbPenHaptic {
     private final Handler mHandler;
     private final Runnable mArm = safe("arm", this::arm);
     private final Runnable mStop = safe("stop", this::stop);
+    /** Pending GATT writes: {service UUID, characteristic UUID, value, tries (int[1])}. */
     private final ArrayDeque<Object[]> mQueue = new ArrayDeque<>();
+    private final HashSet<String> mUnsupported = new HashSet<>();
     private BluetoothGatt mGatt;
     private BluetoothDevice mDevice;
-    private int mTries;
+    private Runnable mReconnect;
+    private Object[] mInFlight;
+    private int mDiscoverTries;
     private String mAddress;
     private boolean mPro2;
     private boolean mReady;
-    private boolean mWriting;
-    private boolean mArmed;
+    /** Continuous characteristic: what we want on the pen, and what the pen confirmed (null = not known). */
+    private byte[] mWantCon;
+    private byte[] mSentCon;
     private String mTouchMode;
-    private volatile boolean mInUse;
-    private volatile long mLastPost;
+    // guarded by sLock (written on the input thread, read by stop() on the helper thread)
+    private boolean mInUse;
+    private long mLastEvent;
+    private long mLastPost;
 
     private TbPenHaptic(Context context) {
         mContext = context;
@@ -127,7 +140,7 @@ public final class TbPenHaptic {
         }
     }
 
-    /** InputManagerService.notifyStylusGestureStarted and onKey. */
+    /** InputManagerService.notifyStylusGestureStarted and onKey. Never blocks: an uncontended lock and two posts. */
     public static void onPen(Context context) {
         try {
             TbPenHaptic h = get(context);
@@ -135,16 +148,25 @@ public final class TbPenHaptic {
                 return;
             }
             long now = SystemClock.uptimeMillis();
-            if (h.mInUse && now - h.mLastPost < 100) {
-                return;
+            synchronized (sLock) {
+                h.mLastEvent = now;         // stop() re-checks this, so a throttled event still keeps it going
+                if (h.mInUse && now - h.mLastPost < 100) {
+                    return;
+                }
+                h.mLastPost = now;
+                h.mInUse = true;
             }
-            h.mLastPost = now;
-            h.mInUse = true;
             h.mHandler.removeCallbacks(h.mStop);
             h.mHandler.post(h.mArm);
             h.mHandler.postDelayed(h.mStop, IDLE_MS);
         } catch (Throwable e) {
             Slog.w(TAG, "onPen", e);
+        }
+    }
+
+    private boolean inUse() {
+        synchronized (sLock) {
+            return mInUse;
         }
     }
 
@@ -191,8 +213,7 @@ public final class TbPenHaptic {
             BluetoothAdapter a = mContext.getSystemService(BluetoothManager.class).getAdapter();
             if (a != null && a.isEnabled()) {
                 for (BluetoothDevice d : a.getBondedDevices()) {
-                    // BluetoothDevice.isConnected() is a system API (not in the public android.jar)
-                    if ((Boolean) BluetoothDevice.class.getMethod("isConnected").invoke(d)) {
+                    if (isConnected(d)) {
                         connect(d);
                     }
                 }
@@ -202,12 +223,21 @@ public final class TbPenHaptic {
         }
     }
 
+    /** BluetoothDevice.isConnected() is a system API (not in the public android.jar). */
+    private static boolean isConnected(BluetoothDevice d) {
+        try {
+            return (Boolean) BluetoothDevice.class.getMethod("isConnected").invoke(d);
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
     private static boolean isProPen(String name) {
         return name != null && name.startsWith("Lenovo Tab Pen Pro");
     }
 
     private void connect(BluetoothDevice d) {
-        if (d == null || mGatt != null) {
+        if (d == null || mGatt != null || mUnsupported.contains(d.getAddress())) {
             return;
         }
         String name;
@@ -219,9 +249,11 @@ public final class TbPenHaptic {
         if (!isProPen(name)) {
             return;
         }
+        cancelReconnect();
         mDevice = d;
         mAddress = d.getAddress();
         mPro2 = name.equals("Lenovo Tab Pen Pro 2");
+        mDiscoverTries = 0;
         Slog.i(TAG, "connect " + name);
         mGatt = d.connectGatt(mContext, true, new BluetoothGattCallback() {
             @Override
@@ -234,15 +266,12 @@ public final class TbPenHaptic {
                     if (state == BluetoothProfile.STATE_CONNECTED) {
                         g.discoverServices();
                     } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
-                        mReady = false;
-                        mArmed = false;
-                        mWriting = false;
-                        mQueue.clear();
+                        unready();
                         if (status != BluetoothGatt.GATT_SUCCESS) {
                             // a GATT error while the pen's HID link may stay up (no new ACL broadcast): start over
-                            BluetoothDevice d = mDevice;
+                            BluetoothDevice dev = mDevice;
                             release("GATT error " + status);
-                            mHandler.postDelayed(safe("reconnect", () -> connect(d)), 2000);
+                            scheduleReconnect(dev);
                         }
                     }
                 });
@@ -260,85 +289,150 @@ public final class TbPenHaptic {
             @Override
             public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
                 post("written", () -> {
-                    if (g != mGatt) {
-                        return;
+                    if (g == mGatt) {
+                        written(status == BluetoothGatt.GATT_SUCCESS, "status " + status);
                     }
-                    if (status != BluetoothGatt.GATT_SUCCESS) {
-                        Slog.w(TAG, "write " + c.getUuid() + " status " + status);
-                    }
-                    mWriting = false;
-                    pump();
                 });
             }
         }, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, mHandler);
     }
 
+    /** Reconnect once, 2 s later, only if the pen is still connected and nothing else took the slot meanwhile. */
+    private void scheduleReconnect(BluetoothDevice d) {
+        cancelReconnect();
+        if (d == null) {
+            return;
+        }
+        mReconnect = safe("reconnect", () -> {
+            mReconnect = null;
+            if (mGatt == null && isConnected(d)) {
+                connect(d);
+            }
+        });
+        mHandler.postDelayed(mReconnect, 2000);
+    }
+
+    private void cancelReconnect() {
+        if (mReconnect != null) {
+            mHandler.removeCallbacks(mReconnect);
+            mReconnect = null;
+        }
+    }
+
     private void ready(BluetoothGatt g, int status) {
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            if (++mDiscoverTries < DISCOVER_TRIES) {
+                Slog.w(TAG, "service discovery status " + status + ", retrying");
+                mHandler.postDelayed(safe("discover", () -> {
+                    if (g == mGatt && !mReady) {
+                        g.discoverServices();
+                    }
+                }), 1000);
+            } else {
+                BluetoothDevice dev = mDevice;
+                release("service discovery failed (" + status + ")");
+                scheduleReconnect(dev);
+            }
+            return;
+        }
         BluetoothGattService s = g.getService(HAPTIC_SERVICE);
-        if (status != BluetoothGatt.GATT_SUCCESS || s == null || s.getCharacteristic(CHAR_CONTINUOUS) == null) {
-            Slog.w(TAG, "no haptic service (status " + status + ")");
+        if (s == null || s.getCharacteristic(CHAR_CONTINUOUS) == null) {
+            // a pen without the haptic service: leave it alone until reboot instead of reconnecting forever
+            mUnsupported.add(mAddress);
+            release("no haptic service");
             return;
         }
         mReady = true;
+        mSentCon = null;
         boolean tp = setTouchHaptics(1);
         Slog.i(TAG, "ready, touch haptics " + tp);
         // Lenovo always switches the pen's haptics on at connect; pen_haptic_feedback only decides arm()
         write(HAPTIC_SERVICE, CHAR_SWITCH, new byte[] {1});
         sendTouchMode();
-        if (mInUse) {
+        if (inUse()) {
             arm();
         }
     }
 
+    private void unready() {
+        mReady = false;
+        mInFlight = null;
+        mQueue.clear();
+        mWantCon = null;
+        mSentCon = null;
+    }
+
     private void release(String why) {
+        cancelReconnect();
         if (mGatt == null) {
             return;
         }
         Slog.i(TAG, "release: " + why);
-        if (mGatt != null) {
-            mGatt.disconnect();
-            mGatt.close();
-        }
+        mGatt.disconnect();
+        mGatt.close();
         mGatt = null;
         mDevice = null;
         mAddress = null;
-        mReady = false;
-        mArmed = false;
-        mWriting = false;
-        mQueue.clear();
+        unready();
         setTouchHaptics(0);
     }
 
-    private boolean enabled() {
-        return Settings.Global.getInt(mContext.getContentResolver(), "pen_haptic_feedback", 1) == 1;
+    private int global(String key, int def) {
+        return Settings.Global.getInt(mContext.getContentResolver(), key, def);
     }
 
+    /** On every pen event (at most every 100 ms): the waveform for the current settings, written only when changed. */
     private void arm() {
-        if (!mReady || mArmed || !mInUse) {
+        if (!mReady || !inUse()) {
             return;
         }
-        if (!enabled()) {
-            return;
+        if (global("pen_haptic_feedback", 1) != 1) {
+            mWantCon = STOP;            // switched off while writing: stop now, not 10 s later
+        } else {
+            int level = Math.max(0, Math.min(5, global("pen_haptic_level", 5)));
+            int brush = global("pen_haptic_brush", 32);
+            if (brush < 32 || brush > 36) {
+                brush = 32;
+            }
+            if (global("pen_haptic_sound", 1) != 1) {
+                brush += 5;             // the same waveform without the pen's sound (Lenovo getNoSoundHapticId)
+            }
+            mWantCon = new byte[] {(byte) brush, (byte) level, 1, (byte) (mPro2 ? 1 : 0)};
         }
-        int level = Math.max(0, Math.min(5,
-                Settings.Global.getInt(mContext.getContentResolver(), "pen_haptic_level", 5)));
-        int brush = Settings.Global.getInt(mContext.getContentResolver(), "pen_haptic_brush", 32);
-        if (brush < 32 || brush > 36) {
-            brush = 32;
-        }
-        if (Settings.Global.getInt(mContext.getContentResolver(), "pen_haptic_sound", 1) != 1) {
-            brush += 5;     // the same waveform without the pen's sound (Lenovo getNoSoundHapticId)
-        }
-        mArmed = true;
-        write(HAPTIC_SERVICE, CHAR_CONTINUOUS, new byte[] {(byte) brush, (byte) level, 1, (byte) (mPro2 ? 1 : 0)});
+        syncCon();
     }
 
+    /** 10 s after the last pen event (re-checked under the lock, an event may have come after this was posted). */
     private void stop() {
-        mInUse = false;
-        if (mReady && mArmed) {
-            mArmed = false;
-            write(HAPTIC_SERVICE, CHAR_CONTINUOUS, new byte[] {0, 0, 0, 0});
+        synchronized (sLock) {
+            long since = SystemClock.uptimeMillis() - mLastEvent;
+            if (since < IDLE_MS) {
+                mHandler.postDelayed(mStop, IDLE_MS - since);
+                return;
+            }
+            mInUse = false;
         }
+        if (mReady && mWantCon != null) {
+            mWantCon = STOP;
+            syncCon();
+        }
+    }
+
+    /** Write the wanted continuous value unless the pen already confirmed it or a continuous write is pending. */
+    private void syncCon() {
+        if (!mReady || mWantCon == null || Arrays.equals(mWantCon, mSentCon)) {
+            return;
+        }
+        if (mInFlight != null && CHAR_CONTINUOUS.equals(mInFlight[1])) {
+            return;                     // written() calls syncCon() again
+        }
+        for (Object[] w : mQueue) {
+            if (CHAR_CONTINUOUS.equals(w[1])) {
+                w[2] = mWantCon;        // still queued: send the newest value instead
+                return;
+            }
+        }
+        write(HAPTIC_SERVICE, CHAR_CONTINUOUS, mWantCon);
     }
 
     private void sendTouchMode() {
@@ -348,13 +442,13 @@ public final class TbPenHaptic {
     }
 
     private void write(UUID service, UUID ch, byte[] value) {
-        mQueue.add(new Object[] {service, ch, value});
+        mQueue.add(new Object[] {service, ch, value, new int[1]});
         pump();
     }
 
-    /** One GATT write at a time: the next one after onCharacteristicWrite. */
+    /** One GATT write at a time; a failed one (to start or in the callback) is tried again, WRITE_TRIES in all. */
     private void pump() {
-        while (!mWriting && mReady && mGatt != null && !mQueue.isEmpty()) {
+        while (mInFlight == null && mReady && mGatt != null && !mQueue.isEmpty()) {
             Object[] w = mQueue.poll();
             BluetoothGattService s = mGatt.getService((UUID) w[0]);
             BluetoothGattCharacteristic c = s == null ? null : s.getCharacteristic((UUID) w[1]);
@@ -363,20 +457,41 @@ public final class TbPenHaptic {
                 continue;
             }
             int r = mGatt.writeCharacteristic(c, (byte[]) w[2], c.getWriteType());
-            Slog.d(TAG, "write " + w[1] + " " + java.util.Arrays.toString((byte[]) w[2]) + " -> " + r);
-            if (r == 0) {           // BluetoothStatusCodes.SUCCESS: wait for onCharacteristicWrite
-                mWriting = true;
-                mTries = 0;
-            } else if (++mTries < WRITE_TRIES) {
-                // busy or not bound yet: try the same write again (Lenovo retries its switch write up to 5 times)
-                mQueue.addFirst(w);
-                mHandler.postDelayed(safe("retry", this::pump), 200);
+            Slog.d(TAG, "write " + w[1] + " " + Arrays.toString((byte[]) w[2]) + " -> " + r);
+            mInFlight = w;
+            if (r != 0) {               // not BluetoothStatusCodes.SUCCESS: no callback will come
+                written(false, "start " + r);
                 return;
-            } else {
-                Slog.w(TAG, "giving up on " + w[1]);
-                mTries = 0;
             }
         }
+    }
+
+    private void written(boolean ok, String why) {
+        Object[] w = mInFlight;
+        mInFlight = null;
+        if (w == null) {
+            return;
+        }
+        boolean con = CHAR_CONTINUOUS.equals(w[1]);
+        if (ok) {
+            if (con) {
+                mSentCon = (byte[]) w[2];
+            }
+        } else if (++((int[]) w[3])[0] < WRITE_TRIES) {
+            Slog.w(TAG, "write " + w[1] + " failed (" + why + "), retrying");
+            mQueue.addFirst(w);
+            mHandler.postDelayed(safe("retry", this::pump), 200);
+            return;
+        } else {
+            Slog.w(TAG, "giving up on " + w[1] + " (" + why + ")");
+            if (con) {
+                mSentCon = null;        // not known: the next arm() / stop() writes again
+            }
+        }
+        if (con) {
+            syncCon();
+        }
+        pump();
     }
 
     /** Lenovo touch HAL ITouchscreen.setHaptics(int) -> boolean (stable AIDL, transaction 14). */
