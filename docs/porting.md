@@ -277,7 +277,7 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
       触控 HAL `ITouchscreen.setHaptics(1)`（稳定 AIDL，事务 14；联想 vendor 策略已把 system_server 列入 `hal_lenovotouchscreen_client`），
       开关特征 `0000000e-000f-11e1-9ab4-0002a5d5c51b` 写 `{1}`，触控驱动 uevent（`UEVENT_TO=PEN_FRAMEWORK`，`TYPE=TP`）的 `"0700"+TOUCH_INFORMATION` 写到 `fe41`；
       笔悬停进入时连续特征 `00000006-…` 写 `{波形, 强度, 1, Pro2?1:0}`（波形 32 圆珠笔，静音版 +5；强度 0–5），离开时写 `{0,0,0,0}`，笔自己在书写时播放。
-      这里在 `InputManagerService.interceptKeyBeforeQueueing`（KEY 249，笔靠近）和 `notifyStylusGestureStarted` 触发，10 秒没有笔事件就停（笔只在书写时播放，晚停不影响；参考平板实测 120 Hz 书写时触控芯片不发 KEY 249，只在 144 Hz 感应不到笔、降到 120 Hz 之前发几次，所以书写中靠每一笔开始的 `notifyStylusGestureStarted` 续上）；已知限制：一笔不抬笔连续写超过 10 秒，这一笔剩下的部分不震，下一笔恢复；改设置在下一次笔事件生效，关闭立即停；
+      这里在 `InputManagerService.interceptKeyBeforeQueueing`（KEY 249，笔靠近）和 `notifyStylusGestureStarted` 触发，10 秒没有笔事件就停（笔只在书写时播放，晚停不影响；参考平板实测 120 Hz 书写时触控芯片不发 KEY 249，只在 144 Hz 感应不到笔、降到 120 Hz 之前发几次，所以书写中靠每一笔开始的 `notifyStylusGestureStarted` 续上）；已知限制：一笔不抬笔连续写超过 10 秒，这一笔剩下的部分不震，下一笔恢复；改设置（包括关闭）在下一次笔事件时生效，书写中关闭会在下一笔停；
       原厂只在应用名单（`pen_haptic_packages`）里的应用震，这一版所有应用都震。设置用原厂同名的 Settings.Global：`pen_haptic_feedback`（默认 1）、
       `pen_haptic_level`（默认 5）、`pen_haptic_sound`（默认 1）、`pen_haptic_brush`（默认 32）。参考平板只有 Tab Pen Plus（无马达），**没有用 Pro 笔真机测过**，等测试者反馈。
       原厂连上时还做了几步这一版没做：6DOF 开关 `fe41` 写 `{6,0}` 及其通知描述符、打开 `0000000a-…` 通知、向 `00000002-…` 写 `{1}` 请求笔信息；橡皮擦端的波形 35/40。

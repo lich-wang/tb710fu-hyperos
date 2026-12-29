@@ -47,7 +47,7 @@ import java.util.UUID;
  * from InputManagerService on the input reader thread; 10 s without either stops the waveform (the pen only plays
  * it while it writes, so a late stop costs nothing; same timeout as the refresh rate cap). Known limit: one stroke
  * longer than 10 s without lifting the pen loses the haptics for its rest (no event renews it at 60 / 120 Hz); the
- * next stroke starts them again. Settings changes apply at the next pen event; switching off stops at once.
+ * next stroke starts them again. Settings changes (switching off too) apply at the next pen event.
  * Lenovo only does it in apps on a list (pen_haptic_packages); this version does it everywhere. The same
  * Settings.Global keys as Lenovo: pen_haptic_feedback (1 on / 0 off, default 1), pen_haptic_level (0..5, default 5),
  * pen_haptic_sound (default 1), pen_haptic_brush (32..36, default 32).
