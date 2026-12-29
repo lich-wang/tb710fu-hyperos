@@ -271,6 +271,17 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
       `user_refresh_rate` / `miui_refresh_rate`），打开一次设置 → 显示与亮度 → 屏幕刷新率后，三项（另有 system 的 `peak_refresh_rate`）都变成 144、屏幕 144 Hz。
       同 miui-services 的做法：只让含 `InputManagerService` 的 dex 过 apktool、新类放进同一个 dex（`DisplayModeDirectorStub` 也必须在这个 dex 里，按签名核对 `setLockedMaxRefreshRate(F)V`），jar 逐条重打包，
       去掉旧的 `framework/oat/*/services.{odex,vdex,art}`、`services.jar.prof` 和它们的 `.fsv_meta`；锚点不在就跳过（`framework.json` 的 `penrate`）。
+    - `framework/services.jar` 打“联想 Tab Pen Pro 书写震感”补丁（#247，`tools/tb/penhaptic.py`，新类源码 `tools/tb/java/TbPenHaptic.java`，
+      `tools/tb/java/build.sh` 用 javac + d8 + apktool 生成 `tools/tb/smali/penhaptic/`）：Pro / Pro 2 笔身里有马达，联想原厂 system_server
+      （495 services.jar 的 `ZuiPenHapticPolicy` / `ZuiPenHapticService`）经蓝牙 LE GATT 驱动：按蓝牙名认出 Pro 笔后 `connectGatt`，
+      触控 HAL `ITouchscreen.setHaptics(1)`（稳定 AIDL，事务 14；联想 vendor 策略已把 system_server 列入 `hal_lenovotouchscreen_client`），
+      开关特征 `0000000e-000f-11e1-9ab4-0002a5d5c51b` 写 `{1}`，触控驱动 uevent（`UEVENT_TO=PEN_FRAMEWORK`，`TYPE=TP`）的 `"0700"+TOUCH_INFORMATION` 写到 `fe41`；
+      笔悬停进入时连续特征 `00000006-…` 写 `{波形, 强度, 1, Pro2?1:0}`（波形 32 圆珠笔，静音版 +5；强度 0–5），离开时写 `{0,0,0,0}`，笔自己在书写时播放。
+      这里在 `InputManagerService.interceptKeyBeforeQueueing`（KEY 249，笔靠近）和 `notifyStylusGestureStarted` 触发，3 秒没有笔事件就停（笔只在书写时播放，晚停不影响）；
+      原厂只在应用名单（`pen_haptic_packages`）里的应用震，这一版所有应用都震。设置用原厂同名的 Settings.Global：`pen_haptic_feedback`（默认 1）、
+      `pen_haptic_level`（默认 5）、`pen_haptic_sound`（默认 1）、`pen_haptic_brush`（默认 32）。参考平板只有 Tab Pen Plus（无马达），**没有用 Pro 笔真机测过**，等测试者反馈。
+      原厂连上时还做了几步这一版没做：6DOF 开关 `fe41` 写 `{6,0}` 及其通知描述符、打开 `0000000a-…` 通知、向 `00000002-…` 写 `{1}` 请求笔信息；橡皮擦端的波形 35/40。
+      测试反馈笔不震时先补这几步。所有步骤都打 `TbPenHaptic` 日志（`adb logcat -s TbPenHaptic`）。
   - **system_ext**：`framework/miui-services.jar` 打护眼（#122）和色温（#139）补丁（`tools/tb/miuiservices.py`）后重新打包；两个补丁都跳过时原样复制镜像。
     HyperOS 的护眼/`displayfeature` 依赖小米的 `display.mistcservice`、面板 LUT 和内核节点，联想 vendor/kernel 没有；
     只换 STC 配置实测黑屏，所以保留 Settings 的小米护眼 UI（`screen_paper_mode` / `advanced_screen_paper_mode`），
