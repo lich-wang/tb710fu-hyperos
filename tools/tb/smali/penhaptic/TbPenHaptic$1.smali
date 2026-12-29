@@ -38,7 +38,7 @@
         }
     .end annotation
 
-    .line 155
+    .line 156
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic$1;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-direct {p0}, Landroid/content/BroadcastReceiver;-><init>()V
@@ -49,12 +49,12 @@
 .method private synthetic lambda$onReceive$0(Landroid/content/Intent;)V
     .locals 3
 
-    .line 159
+    .line 160
     invoke-virtual {p1}, Landroid/content/Intent;->getAction()Ljava/lang/String;
 
     move-result-object v0
 
-    .line 160
+    .line 161
     const-string v1, "android.bluetooth.adapter.action.STATE_CHANGED"
 
     invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
@@ -63,7 +63,7 @@
 
     if-eqz v1, :cond_0
 
-    .line 161
+    .line 162
     const-string v0, "android.bluetooth.adapter.extra.STATE"
 
     const/4 v1, -0x1
@@ -76,7 +76,7 @@
 
     if-eq p1, v0, :cond_2
 
-    .line 162
+    .line 163
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic$1;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     const-string p1, "Bluetooth off"
@@ -85,7 +85,7 @@
 
     return-void
 
-    .line 166
+    .line 167
     :cond_0
     const-string v1, "android.bluetooth.device.extra.DEVICE"
 
@@ -97,7 +97,7 @@
 
     check-cast p1, Landroid/bluetooth/BluetoothDevice;
 
-    .line 167
+    .line 168
     const-string v1, "android.bluetooth.device.action.ACL_CONNECTED"
 
     invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
@@ -106,7 +106,7 @@
 
     if-eqz v0, :cond_1
 
-    .line 168
+    .line 169
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic$1;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {p0, p1}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$mconnect(Lcom/android/server/input/TbPenHaptic;Landroid/bluetooth/BluetoothDevice;)V
@@ -116,7 +116,7 @@
     :cond_1
     if-eqz p1, :cond_2
 
-    .line 169
+    .line 170
     invoke-virtual {p1}, Landroid/bluetooth/BluetoothDevice;->getAddress()Ljava/lang/String;
 
     move-result-object p1
@@ -133,7 +133,7 @@
 
     if-eqz p1, :cond_2
 
-    .line 170
+    .line 171
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic$1;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     const-string p1, "ACL disconnected"
@@ -149,7 +149,7 @@
 .method public onReceive(Landroid/content/Context;Landroid/content/Intent;)V
     .locals 0
 
-    .line 158
+    .line 159
     new-instance p1, Lcom/android/server/input/TbPenHaptic$1$$ExternalSyntheticLambda0;
 
     invoke-direct {p1, p0, p2}, Lcom/android/server/input/TbPenHaptic$1$$ExternalSyntheticLambda0;-><init>(Lcom/android/server/input/TbPenHaptic$1;Landroid/content/Intent;)V
@@ -160,7 +160,7 @@
 
     move-result-object p0
 
-    .line 172
+    .line 173
     invoke-interface {p0}, Ljava/lang/Runnable;->run()V
 
     return-void

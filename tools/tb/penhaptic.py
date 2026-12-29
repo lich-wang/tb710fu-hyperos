@@ -8,7 +8,7 @@ pen stays silent. Protocol and defaults: tools/tb/java/TbPenHaptic.java.
 
 The new class com.android.server.input.TbPenHaptic (tools/tb/smali/penhaptic/, generated from the Java source by
 tools/tb/java/build.sh) does the same from InputManagerService: interceptKeyBeforeQueueing (the touch chip's KEY 249,
-sent while the pen is near) and notifyStylusGestureStarted arm the waveform, 3 s without them stops it. The hooks sit
+sent while the pen is near) and notifyStylusGestureStarted arm the waveform, 10 s without them stops it. The hooks sit
 at the same anchors as penrate.py (independent of whether that patch applied). Pens other than the Pro (by
 Bluetooth name) are left alone.
 

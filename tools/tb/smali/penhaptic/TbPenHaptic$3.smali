@@ -62,7 +62,7 @@
         }
     .end annotation
 
-    .line 225
+    .line 226
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-direct {p0}, Landroid/bluetooth/BluetoothGattCallback;-><init>()V
@@ -73,7 +73,7 @@
 .method private synthetic lambda$onCharacteristicWrite$0(Landroid/bluetooth/BluetoothGatt;ILandroid/bluetooth/BluetoothGattCharacteristic;)V
     .locals 1
 
-    .line 262
+    .line 263
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {v0}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fgetmGatt(Lcom/android/server/input/TbPenHaptic;)Landroid/bluetooth/BluetoothGatt;
@@ -87,7 +87,7 @@
     :cond_0
     if-eqz p2, :cond_1
 
-    .line 266
+    .line 267
     invoke-virtual {p3}, Landroid/bluetooth/BluetoothGattCharacteristic;->getUuid()Ljava/util/UUID;
 
     move-result-object p1
@@ -118,7 +118,7 @@
 
     invoke-static {p2, p1}, Landroid/util/Slog;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 268
+    .line 269
     :cond_1
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
@@ -126,7 +126,7 @@
 
     invoke-static {p1, p2}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fputmWriting(Lcom/android/server/input/TbPenHaptic;Z)V
 
-    .line 269
+    .line 270
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {p0}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$mpump(Lcom/android/server/input/TbPenHaptic;)V
@@ -137,7 +137,7 @@
 .method private synthetic lambda$onConnectionStateChange$0(Landroid/bluetooth/BluetoothGatt;II)V
     .locals 2
 
-    .line 229
+    .line 230
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {v0}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fgetmGatt(Lcom/android/server/input/TbPenHaptic;)Landroid/bluetooth/BluetoothGatt;
@@ -148,7 +148,7 @@
 
     goto :goto_0
 
-    .line 232
+    .line 233
     :cond_0
     new-instance v0, Ljava/lang/StringBuilder;
 
@@ -176,7 +176,7 @@
 
     if-ne p2, v0, :cond_1
 
-    .line 234
+    .line 235
     invoke-virtual {p1}, Landroid/bluetooth/BluetoothGatt;->discoverServices()Z
 
     return-void
@@ -184,24 +184,24 @@
     :cond_1
     if-nez p2, :cond_2
 
-    .line 236
+    .line 237
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     const/4 p2, 0x0
 
     invoke-static {p1, p2}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fputmReady(Lcom/android/server/input/TbPenHaptic;Z)V
 
-    .line 237
+    .line 238
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {p1, p2}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fputmArmed(Lcom/android/server/input/TbPenHaptic;Z)V
 
-    .line 238
+    .line 239
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {p1, p2}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fputmWriting(Lcom/android/server/input/TbPenHaptic;Z)V
 
-    .line 239
+    .line 240
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {p1}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fgetmQueue(Lcom/android/server/input/TbPenHaptic;)Ljava/util/ArrayDeque;
@@ -212,14 +212,14 @@
 
     if-eqz p3, :cond_2
 
-    .line 242
+    .line 243
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {p1}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fgetmDevice(Lcom/android/server/input/TbPenHaptic;)Landroid/bluetooth/BluetoothDevice;
 
     move-result-object p1
 
-    .line 243
+    .line 244
     iget-object p2, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     new-instance v0, Ljava/lang/StringBuilder;
@@ -236,7 +236,7 @@
 
     invoke-static {p2, p3}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$mrelease(Lcom/android/server/input/TbPenHaptic;Ljava/lang/String;)V
 
-    .line 244
+    .line 245
     iget-object p2, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {p2}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fgetmHandler(Lcom/android/server/input/TbPenHaptic;)Landroid/os/Handler;
@@ -265,7 +265,7 @@
 .method private synthetic lambda$onConnectionStateChange$1(Landroid/bluetooth/BluetoothDevice;)V
     .locals 0
 
-    .line 244
+    .line 245
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {p0, p1}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$mconnect(Lcom/android/server/input/TbPenHaptic;Landroid/bluetooth/BluetoothDevice;)V
@@ -276,7 +276,7 @@
 .method private synthetic lambda$onServicesDiscovered$0(Landroid/bluetooth/BluetoothGatt;I)V
     .locals 1
 
-    .line 253
+    .line 254
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {v0}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fgetmGatt(Lcom/android/server/input/TbPenHaptic;)Landroid/bluetooth/BluetoothGatt;
@@ -285,7 +285,7 @@
 
     if-ne p1, v0, :cond_0
 
-    .line 254
+    .line 255
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {p0, p1, p2}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$mready(Lcom/android/server/input/TbPenHaptic;Landroid/bluetooth/BluetoothGatt;I)V
@@ -299,7 +299,7 @@
 .method public onCharacteristicWrite(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;I)V
     .locals 2
 
-    .line 261
+    .line 262
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     new-instance v1, Lcom/android/server/input/TbPenHaptic$3$$ExternalSyntheticLambda0;
@@ -316,7 +316,7 @@
 .method public onConnectionStateChange(Landroid/bluetooth/BluetoothGatt;II)V
     .locals 2
 
-    .line 228
+    .line 229
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     new-instance v1, Lcom/android/server/input/TbPenHaptic$3$$ExternalSyntheticLambda2;
@@ -333,7 +333,7 @@
 .method public onServicesDiscovered(Landroid/bluetooth/BluetoothGatt;I)V
     .locals 2
 
-    .line 252
+    .line 253
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic$3;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     new-instance v1, Lcom/android/server/input/TbPenHaptic$3$$ExternalSyntheticLambda1;

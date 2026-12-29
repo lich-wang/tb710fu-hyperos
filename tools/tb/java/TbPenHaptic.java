@@ -40,9 +40,10 @@ import java.util.UUID;
  *   pen hovering out: 0x06 = {0, 0, 0, 0}.
  * The pen then plays the friction waveform by itself while it writes.
  *
- * Here the trigger is the touch chip's KEY 249 (sent once per frame while the pen is near the screen) and the start
- * of a stylus gesture, from InputManagerService on the input reader thread; 3 s without either stops the waveform
- * (the pen only plays it while it writes, so a late stop costs nothing).
+ * Here the trigger is the start of a stylus gesture and the touch chip's KEY 249 (sent while the pen is near but the
+ * panel cannot sense it, i.e. at 144 Hz, before penrate.py switches to 120 Hz; not while writing at 60 / 120 Hz),
+ * from InputManagerService on the input reader thread; 10 s without either stops the waveform (the pen only plays
+ * it while it writes, so a late stop costs nothing; same timeout as the refresh rate cap).
  * Lenovo only does it in apps on a list (pen_haptic_packages); this version does it everywhere. The same
  * Settings.Global keys as Lenovo: pen_haptic_feedback (1 on / 0 off, default 1), pen_haptic_level (0..5, default 5),
  * pen_haptic_sound (default 1), pen_haptic_brush (32..36, default 32).
@@ -60,7 +61,7 @@ public final class TbPenHaptic {
     static final UUID CHAR_SENSOR = UUID.fromString("0000fe41-cc7a-482a-984a-7f2ed5b3e512");
     static final String TOUCH_HAL = "vendor.lenovo.hardware.touchscreen.ITouchscreen";
     static final int TOUCH_SET_HAPTICS = 14;
-    static final long IDLE_MS = 3000;
+    static final long IDLE_MS = 10000;
     static final int WRITE_TRIES = 5;
 
     private static volatile TbPenHaptic sInstance;

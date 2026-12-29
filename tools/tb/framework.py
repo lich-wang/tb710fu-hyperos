@@ -672,7 +672,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
             if os.path.isfile(f):
                 os.remove(f)
         changes['system'].append(f'framework/services.jar：联想 Tab Pen Pro / Pro 2 连上后照原厂经蓝牙 GATT 打开书写震感，笔靠近屏幕时'
-                                 f'发摩擦波形、离开 3 秒停（#247，{ph["dex"]}）' + ('，去掉旧的 ' + '、'.join(ph['removed']) if ph['removed'] else ''))
+                                 f'发摩擦波形、离开 10 秒停（#247，{ph["dex"]}）' + ('，去掉旧的 ' + '、'.join(ph['removed']) if ph['removed'] else ''))
     else:
         print(f'  ⚠ 联想 Tab Pen Pro 书写震感补丁跳过（{ph["reason"]}）', flush=True)
         changes['system'].append(f'联想 Tab Pen Pro 书写震感补丁跳过：{ph["reason"]}')
