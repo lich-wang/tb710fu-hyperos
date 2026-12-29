@@ -45,7 +45,7 @@ import java.util.UUID;
  * Here the trigger is the start of a stylus gesture and the touch chip's KEY 249 (sent while the pen is near but the
  * panel cannot sense it, i.e. at 144 Hz, before penrate.py switches to 120 Hz; not while writing at 60 / 120 Hz),
  * from InputManagerService on the input reader thread; 10 s without either stops the waveform (the pen only plays
- * it while it writes, so a late stop costs nothing; same timeout as the refresh rate cap). Known limit: one stroke
+ * it while it writes, so stopping late after the pen is lifted costs nothing; same timeout as the refresh rate cap). Known limit: one stroke
  * longer than 10 s without lifting the pen loses the haptics for its rest (no event renews it at 60 / 120 Hz); the
  * next stroke starts them again. Settings changes (switching off too) apply at the next pen event.
  * Lenovo only does it in apps on a list (pen_haptic_packages); this version does it everywhere. The same
@@ -83,6 +83,7 @@ public final class TbPenHaptic {
     private BluetoothGatt mGatt;
     private BluetoothDevice mDevice;
     private Runnable mReconnect;
+    private String mReconnectAddress;
     private Object[] mInFlight;
     private int mDiscoverTries;
     private String mAddress;
@@ -189,8 +190,13 @@ public final class TbPenHaptic {
                     BluetoothDevice d = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class);
                     if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(action)) {
                         connect(d);
-                    } else if (d != null && d.getAddress().equals(mAddress)) {
-                        release("ACL disconnected");
+                    } else if (d != null) {
+                        if (d.getAddress().equals(mReconnectAddress)) {
+                            cancelReconnect();      // the pen went away before the delayed reconnect ran
+                        }
+                        if (d.getAddress().equals(mAddress)) {
+                            release("ACL disconnected");
+                        }
                     }
                 }).run();
             }
@@ -303,8 +309,10 @@ public final class TbPenHaptic {
         if (d == null) {
             return;
         }
+        mReconnectAddress = d.getAddress();
         mReconnect = safe("reconnect", () -> {
             mReconnect = null;
+            mReconnectAddress = null;
             if (mGatt == null && isConnected(d)) {
                 connect(d);
             }
@@ -317,6 +325,7 @@ public final class TbPenHaptic {
             mHandler.removeCallbacks(mReconnect);
             mReconnect = null;
         }
+        mReconnectAddress = null;
     }
 
     private void ready(BluetoothGatt g, int status) {

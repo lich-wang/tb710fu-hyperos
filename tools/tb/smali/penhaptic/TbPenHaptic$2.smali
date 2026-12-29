@@ -38,7 +38,7 @@
         }
     .end annotation
 
-    .line 198
+    .line 204
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic$2;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-direct {p0}, Landroid/os/UEventObserver;-><init>()V
@@ -49,12 +49,12 @@
 .method private synthetic lambda$onUEvent$0(Ljava/lang/String;)V
     .locals 2
 
-    .line 204
+    .line 210
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic$2;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {v0, p1}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$fputmTouchMode(Lcom/android/server/input/TbPenHaptic;Ljava/lang/String;)V
 
-    .line 205
+    .line 211
     new-instance v0, Ljava/lang/StringBuilder;
 
     const-string v1, "touch mode "
@@ -71,7 +71,7 @@
 
     invoke-static {v0, p1}, Landroid/util/Slog;->d(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 206
+    .line 212
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic$2;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     invoke-static {p0}, Lcom/android/server/input/TbPenHaptic;->-$$Nest$msendTouchMode(Lcom/android/server/input/TbPenHaptic;)V
@@ -84,7 +84,7 @@
 .method public onUEvent(Landroid/os/UEventObserver$UEvent;)V
     .locals 2
 
-    .line 201
+    .line 207
     const-string v0, "TYPE"
 
     invoke-virtual {p1, v0}, Landroid/os/UEventObserver$UEvent;->get(Ljava/lang/String;)Ljava/lang/String;
@@ -99,14 +99,14 @@
 
     if-eqz v0, :cond_0
 
-    .line 202
+    .line 208
     const-string v0, "TOUCH_INFORMATION"
 
     invoke-virtual {p1, v0}, Landroid/os/UEventObserver$UEvent;->get(Ljava/lang/String;)Ljava/lang/String;
 
     move-result-object p1
 
-    .line 203
+    .line 209
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic$2;->this$0:Lcom/android/server/input/TbPenHaptic;
 
     new-instance v1, Lcom/android/server/input/TbPenHaptic$2$$ExternalSyntheticLambda0;

@@ -73,6 +73,8 @@
 
 .field private mReconnect:Ljava/lang/Runnable;
 
+.field private mReconnectAddress:Ljava/lang/String;
+
 .field private mSentCon:[B
 
 .field private final mStop:Ljava/lang/Runnable;
@@ -165,10 +167,26 @@
     return-object p0
 .end method
 
+.method static bridge synthetic -$$Nest$fgetmReconnectAddress(Lcom/android/server/input/TbPenHaptic;)Ljava/lang/String;
+    .locals 0
+
+    iget-object p0, p0, Lcom/android/server/input/TbPenHaptic;->mReconnectAddress:Ljava/lang/String;
+
+    return-object p0
+.end method
+
 .method static bridge synthetic -$$Nest$fputmTouchMode(Lcom/android/server/input/TbPenHaptic;Ljava/lang/String;)V
     .locals 0
 
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mTouchMode:Ljava/lang/String;
+
+    return-void
+.end method
+
+.method static bridge synthetic -$$Nest$mcancelReconnect(Lcom/android/server/input/TbPenHaptic;)V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->cancelReconnect()V
 
     return-void
 .end method
@@ -325,7 +343,7 @@
 .method private constructor <init>(Landroid/content/Context;)V
     .locals 2
 
-    .line 100
+    .line 101
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
     .line 78
@@ -368,20 +386,20 @@
 
     iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mUnsupported:Ljava/util/HashSet;
 
-    .line 101
+    .line 102
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mContext:Landroid/content/Context;
 
-    .line 102
+    .line 103
     new-instance p1, Landroid/os/HandlerThread;
 
     const-string v0, "TbPenHaptic"
 
     invoke-direct {p1, v0}, Landroid/os/HandlerThread;-><init>(Ljava/lang/String;)V
 
-    .line 103
+    .line 104
     invoke-virtual {p1}, Landroid/os/HandlerThread;->start()V
 
-    .line 104
+    .line 105
     new-instance v0, Landroid/os/Handler;
 
     invoke-virtual {p1}, Landroid/os/HandlerThread;->getLooper()Landroid/os/Looper;
@@ -392,7 +410,7 @@
 
     iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
 
-    .line 105
+    .line 106
     new-instance p1, Lcom/android/server/input/TbPenHaptic$$ExternalSyntheticLambda6;
 
     invoke-direct {p1, p0}, Lcom/android/server/input/TbPenHaptic$$ExternalSyntheticLambda6;-><init>(Lcom/android/server/input/TbPenHaptic;)V
@@ -411,7 +429,7 @@
 .method private arm()V
     .locals 6
 
-    .line 386
+    .line 395
     iget-boolean v0, p0, Lcom/android/server/input/TbPenHaptic;->mReady:Z
 
     if-eqz v0, :cond_5
@@ -424,7 +442,7 @@
 
     goto :goto_2
 
-    .line 389
+    .line 398
     :cond_0
     const-string v0, "pen_haptic_feedback"
 
@@ -436,14 +454,14 @@
 
     if-eq v0, v1, :cond_1
 
-    .line 390
+    .line 399
     sget-object v0, Lcom/android/server/input/TbPenHaptic;->STOP:[B
 
     iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mWantCon:[B
 
     goto :goto_1
 
-    .line 392
+    .line 401
     :cond_1
     const-string v0, "pen_haptic_level"
 
@@ -463,7 +481,7 @@
 
     move-result v0
 
-    .line 393
+    .line 402
     const-string v3, "pen_haptic_brush"
 
     const/16 v4, 0x20
@@ -483,7 +501,7 @@
     :cond_2
     move v4, v3
 
-    .line 397
+    .line 406
     :cond_3
     :goto_0
     const-string v3, "pen_haptic_sound"
@@ -501,7 +519,7 @@
 
     int-to-byte v0, v0
 
-    .line 400
+    .line 409
     iget-boolean v4, p0, Lcom/android/server/input/TbPenHaptic;->mPro2:Z
 
     int-to-byte v4, v4
@@ -524,7 +542,7 @@
 
     iput-object v5, p0, Lcom/android/server/input/TbPenHaptic;->mWantCon:[B
 
-    .line 402
+    .line 411
     :goto_1
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->syncCon()V
 
@@ -534,24 +552,27 @@
 .end method
 
 .method private cancelReconnect()V
-    .locals 2
+    .locals 3
 
-    .line 316
+    .line 324
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mReconnect:Ljava/lang/Runnable;
+
+    const/4 v1, 0x0
 
     if-eqz v0, :cond_0
 
-    .line 317
-    iget-object v1, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
+    .line 325
+    iget-object v2, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
 
-    invoke-virtual {v1, v0}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
+    invoke-virtual {v2, v0}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
 
-    const/4 v0, 0x0
+    .line 326
+    iput-object v1, p0, Lcom/android/server/input/TbPenHaptic;->mReconnect:Ljava/lang/Runnable;
 
-    .line 318
-    iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mReconnect:Ljava/lang/Runnable;
-
+    .line 328
     :cond_0
+    iput-object v1, p0, Lcom/android/server/input/TbPenHaptic;->mReconnectAddress:Ljava/lang/String;
+
     return-void
 .end method
 
@@ -560,7 +581,7 @@
 
     if-eqz p1, :cond_2
 
-    .line 240
+    .line 246
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mGatt:Landroid/bluetooth/BluetoothGatt;
 
     if-nez v0, :cond_2
@@ -579,7 +600,7 @@
 
     goto :goto_0
 
-    .line 245
+    .line 251
     :cond_0
     :try_start_0
     invoke-virtual {p1}, Landroid/bluetooth/BluetoothDevice;->getName()Ljava/lang/String;
@@ -588,7 +609,7 @@
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
-    .line 249
+    .line 255
     invoke-static {v0}, Lcom/android/server/input/TbPenHaptic;->isProPen(Ljava/lang/String;)Z
 
     move-result v1
@@ -597,21 +618,21 @@
 
     goto :goto_0
 
-    .line 252
+    .line 258
     :cond_1
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->cancelReconnect()V
 
-    .line 253
+    .line 259
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mDevice:Landroid/bluetooth/BluetoothDevice;
 
-    .line 254
+    .line 260
     invoke-virtual {p1}, Landroid/bluetooth/BluetoothDevice;->getAddress()Ljava/lang/String;
 
     move-result-object v1
 
     iput-object v1, p0, Lcom/android/server/input/TbPenHaptic;->mAddress:Ljava/lang/String;
 
-    .line 255
+    .line 261
     const-string v1, "Lenovo Tab Pen Pro 2"
 
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
@@ -622,10 +643,10 @@
 
     const/4 v1, 0x0
 
-    .line 256
+    .line 262
     iput v1, p0, Lcom/android/server/input/TbPenHaptic;->mDiscoverTries:I
 
-    .line 257
+    .line 263
     new-instance v1, Ljava/lang/StringBuilder;
 
     const-string v2, "connect "
@@ -642,7 +663,7 @@
 
     invoke-static {v1, v0}, Landroid/util/Slog;->i(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 258
+    .line 264
     iget-object v3, p0, Lcom/android/server/input/TbPenHaptic;->mContext:Landroid/content/Context;
 
     new-instance v5, Lcom/android/server/input/TbPenHaptic$3;
@@ -674,36 +695,36 @@
 .method private static get(Landroid/content/Context;)Lcom/android/server/input/TbPenHaptic;
     .locals 2
 
-    .line 124
+    .line 125
     sget-object v0, Lcom/android/server/input/TbPenHaptic;->sInstance:Lcom/android/server/input/TbPenHaptic;
 
     if-nez v0, :cond_1
 
     if-eqz p0, :cond_1
 
-    .line 126
+    .line 127
     sget-object v1, Lcom/android/server/input/TbPenHaptic;->sLock:Ljava/lang/Object;
 
     monitor-enter v1
 
-    .line 127
+    .line 128
     :try_start_0
     sget-object v0, Lcom/android/server/input/TbPenHaptic;->sInstance:Lcom/android/server/input/TbPenHaptic;
 
     if-nez v0, :cond_0
 
-    .line 128
+    .line 129
     new-instance v0, Lcom/android/server/input/TbPenHaptic;
 
     invoke-direct {v0, p0}, Lcom/android/server/input/TbPenHaptic;-><init>(Landroid/content/Context;)V
 
     sput-object v0, Lcom/android/server/input/TbPenHaptic;->sInstance:Lcom/android/server/input/TbPenHaptic;
 
-    .line 130
+    .line 131
     :cond_0
     sget-object p0, Lcom/android/server/input/TbPenHaptic;->sInstance:Lcom/android/server/input/TbPenHaptic;
 
-    .line 131
+    .line 132
     monitor-exit v1
 
     return-object p0
@@ -724,7 +745,7 @@
 .method private global(Ljava/lang/String;I)I
     .locals 0
 
-    .line 381
+    .line 390
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic;->mContext:Landroid/content/Context;
 
     invoke-virtual {p0}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
@@ -741,12 +762,12 @@
 .method private inUse()Z
     .locals 1
 
-    .line 168
+    .line 169
     sget-object v0, Lcom/android/server/input/TbPenHaptic;->sLock:Ljava/lang/Object;
 
     monitor-enter v0
 
-    .line 169
+    .line 170
     :try_start_0
     iget-boolean p0, p0, Lcom/android/server/input/TbPenHaptic;->mInUse:Z
 
@@ -757,7 +778,7 @@
     :catchall_0
     move-exception p0
 
-    .line 170
+    .line 171
     monitor-exit v0
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
@@ -768,27 +789,27 @@
 .method private init()V
     .locals 5
 
-    .line 174
+    .line 175
     new-instance v0, Landroid/content/IntentFilter;
 
     invoke-direct {v0}, Landroid/content/IntentFilter;-><init>()V
 
-    .line 175
+    .line 176
     const-string v1, "android.bluetooth.device.action.ACL_CONNECTED"
 
     invoke-virtual {v0, v1}, Landroid/content/IntentFilter;->addAction(Ljava/lang/String;)V
 
-    .line 176
+    .line 177
     const-string v1, "android.bluetooth.device.action.ACL_DISCONNECTED"
 
     invoke-virtual {v0, v1}, Landroid/content/IntentFilter;->addAction(Ljava/lang/String;)V
 
-    .line 177
+    .line 178
     const-string v1, "android.bluetooth.adapter.action.STATE_CHANGED"
 
     invoke-virtual {v0, v1}, Landroid/content/IntentFilter;->addAction(Ljava/lang/String;)V
 
-    .line 178
+    .line 179
     iget-object v1, p0, Lcom/android/server/input/TbPenHaptic;->mContext:Landroid/content/Context;
 
     new-instance v2, Lcom/android/server/input/TbPenHaptic$1;
@@ -801,17 +822,17 @@
 
     invoke-virtual {v1, v2, v0, v3, v4}, Landroid/content/Context;->registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;Ljava/lang/String;Landroid/os/Handler;)Landroid/content/Intent;
 
-    .line 198
+    .line 204
     new-instance v0, Lcom/android/server/input/TbPenHaptic$2;
 
     invoke-direct {v0, p0}, Lcom/android/server/input/TbPenHaptic$2;-><init>(Lcom/android/server/input/TbPenHaptic;)V
 
     const-string v1, "UEVENT_TO=PEN_FRAMEWORK"
 
-    .line 210
+    .line 216
     invoke-virtual {v0, v1}, Lcom/android/server/input/TbPenHaptic$2;->startObserving(Ljava/lang/String;)V
 
-    .line 213
+    .line 219
     :try_start_0
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mContext:Landroid/content/Context;
 
@@ -829,14 +850,14 @@
 
     if-eqz v0, :cond_1
 
-    .line 214
+    .line 220
     invoke-virtual {v0}, Landroid/bluetooth/BluetoothAdapter;->isEnabled()Z
 
     move-result v1
 
     if-eqz v1, :cond_1
 
-    .line 215
+    .line 221
     invoke-virtual {v0}, Landroid/bluetooth/BluetoothAdapter;->getBondedDevices()Ljava/util/Set;
 
     move-result-object v0
@@ -859,14 +880,14 @@
 
     check-cast v1, Landroid/bluetooth/BluetoothDevice;
 
-    .line 216
+    .line 222
     invoke-static {v1}, Lcom/android/server/input/TbPenHaptic;->isConnected(Landroid/bluetooth/BluetoothDevice;)Z
 
     move-result v2
 
     if-eqz v2, :cond_0
 
-    .line 217
+    .line 223
     invoke-direct {p0, v1}, Lcom/android/server/input/TbPenHaptic;->connect(Landroid/bluetooth/BluetoothDevice;)V
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
@@ -876,7 +897,7 @@
     :catchall_0
     move-exception p0
 
-    .line 222
+    .line 228
     const-string v0, "TbPenHaptic"
 
     const-string v1, "bonded devices"
@@ -890,7 +911,7 @@
 .method private static isConnected(Landroid/bluetooth/BluetoothDevice;)Z
     .locals 3
 
-    .line 229
+    .line 235
     :try_start_0
     const-class v0, Landroid/bluetooth/BluetoothDevice;
 
@@ -927,7 +948,7 @@
 
     if-eqz p0, :cond_0
 
-    .line 236
+    .line 242
     const-string v0, "Lenovo Tab Pen Pro"
 
     invoke-virtual {p0, v0}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
@@ -949,7 +970,7 @@
 .method private synthetic lambda$ready$0(Landroid/bluetooth/BluetoothGatt;)V
     .locals 1
 
-    .line 327
+    .line 336
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mGatt:Landroid/bluetooth/BluetoothGatt;
 
     if-ne p1, v0, :cond_0
@@ -958,7 +979,7 @@
 
     if-nez p0, :cond_0
 
-    .line 328
+    .line 337
     invoke-virtual {p1}, Landroid/bluetooth/BluetoothGatt;->discoverServices()Z
 
     :cond_0
@@ -968,7 +989,7 @@
 .method static synthetic lambda$safe$0(Ljava/lang/Runnable;Ljava/lang/String;)V
     .locals 1
 
-    .line 112
+    .line 113
     :try_start_0
     invoke-interface {p0}, Ljava/lang/Runnable;->run()V
     :try_end_0
@@ -979,7 +1000,7 @@
     :catchall_0
     move-exception p0
 
-    .line 114
+    .line 115
     const-string v0, "TbPenHaptic"
 
     invoke-static {v0, p1, p0}, Landroid/util/Slog;->w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
@@ -992,10 +1013,13 @@
 
     const/4 v0, 0x0
 
-    .line 307
+    .line 314
     iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mReconnect:Ljava/lang/Runnable;
 
-    .line 308
+    .line 315
+    iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mReconnectAddress:Ljava/lang/String;
+
+    .line 316
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mGatt:Landroid/bluetooth/BluetoothGatt;
 
     if-nez v0, :cond_0
@@ -1006,7 +1030,7 @@
 
     if-eqz v0, :cond_0
 
-    .line 309
+    .line 317
     invoke-direct {p0, p1}, Lcom/android/server/input/TbPenHaptic;->connect(Landroid/bluetooth/BluetoothDevice;)V
 
     :cond_0
@@ -1016,7 +1040,7 @@
 .method public static onKey(Landroid/content/Context;Landroid/view/KeyEvent;)V
     .locals 2
 
-    .line 138
+    .line 139
     invoke-virtual {p1}, Landroid/view/KeyEvent;->getScanCode()I
 
     move-result v0
@@ -1037,7 +1061,7 @@
 
     if-nez p1, :cond_0
 
-    .line 139
+    .line 140
     invoke-static {p0}, Lcom/android/server/input/TbPenHaptic;->onPen(Landroid/content/Context;)V
 
     :cond_0
@@ -1047,7 +1071,7 @@
 .method public static onPen(Landroid/content/Context;)V
     .locals 7
 
-    .line 146
+    .line 147
     :try_start_0
     invoke-static {p0}, Lcom/android/server/input/TbPenHaptic;->get(Landroid/content/Context;)Lcom/android/server/input/TbPenHaptic;
 
@@ -1057,24 +1081,24 @@
 
     goto :goto_0
 
-    .line 150
+    .line 151
     :cond_0
     invoke-static {}, Landroid/os/SystemClock;->uptimeMillis()J
 
     move-result-wide v0
 
-    .line 151
+    .line 152
     sget-object v2, Lcom/android/server/input/TbPenHaptic;->sLock:Ljava/lang/Object;
 
     monitor-enter v2
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_1
 
-    .line 152
+    .line 153
     :try_start_1
     iput-wide v0, p0, Lcom/android/server/input/TbPenHaptic;->mLastEvent:J
 
-    .line 153
+    .line 154
     iget-boolean v3, p0, Lcom/android/server/input/TbPenHaptic;->mInUse:Z
 
     if-eqz v3, :cond_1
@@ -1089,26 +1113,26 @@
 
     if-gez v3, :cond_1
 
-    .line 154
+    .line 155
     monitor-exit v2
 
     return-void
 
-    .line 156
+    .line 157
     :cond_1
     iput-wide v0, p0, Lcom/android/server/input/TbPenHaptic;->mLastPost:J
 
     const/4 v0, 0x1
 
-    .line 157
+    .line 158
     iput-boolean v0, p0, Lcom/android/server/input/TbPenHaptic;->mInUse:Z
 
-    .line 158
+    .line 159
     monitor-exit v2
     :try_end_1
     .catchall {:try_start_1 .. :try_end_1} :catchall_0
 
-    .line 159
+    .line 160
     :try_start_2
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
 
@@ -1116,14 +1140,14 @@
 
     invoke-virtual {v0, v1}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
 
-    .line 160
+    .line 161
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
 
     iget-object v1, p0, Lcom/android/server/input/TbPenHaptic;->mArm:Ljava/lang/Runnable;
 
     invoke-virtual {v0, v1}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z
 
-    .line 161
+    .line 162
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
 
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic;->mStop:Ljava/lang/Runnable;
@@ -1139,7 +1163,7 @@
     :catchall_0
     move-exception p0
 
-    .line 158
+    .line 159
     :try_start_3
     monitor-exit v2
     :try_end_3
@@ -1153,7 +1177,7 @@
     :catchall_1
     move-exception p0
 
-    .line 163
+    .line 164
     const-string v0, "TbPenHaptic"
 
     const-string v1, "onPen"
@@ -1167,7 +1191,7 @@
 .method private post(Ljava/lang/String;Ljava/lang/Runnable;)V
     .locals 0
 
-    .line 120
+    .line 121
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
 
     invoke-static {p1, p2}, Lcom/android/server/input/TbPenHaptic;->safe(Ljava/lang/String;Ljava/lang/Runnable;)Ljava/lang/Runnable;
@@ -1182,7 +1206,7 @@
 .method private pump()V
     .locals 9
 
-    .line 451
+    .line 460
     :cond_0
     :goto_0
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mInFlight:[Ljava/lang/Object;
@@ -1205,7 +1229,7 @@
 
     if-nez v0, :cond_3
 
-    .line 452
+    .line 461
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mQueue:Ljava/util/ArrayDeque;
 
     invoke-virtual {v0}, Ljava/util/ArrayDeque;->poll()Ljava/lang/Object;
@@ -1214,7 +1238,7 @@
 
     check-cast v0, [Ljava/lang/Object;
 
-    .line 453
+    .line 462
     iget-object v1, p0, Lcom/android/server/input/TbPenHaptic;->mGatt:Landroid/bluetooth/BluetoothGatt;
 
     const/4 v2, 0x0
@@ -1235,7 +1259,7 @@
 
     goto :goto_1
 
-    .line 454
+    .line 463
     :cond_1
     aget-object v4, v0, v3
 
@@ -1245,13 +1269,13 @@
 
     move-result-object v1
 
-    .line 455
+    .line 464
     :goto_1
     const-string v4, "TbPenHaptic"
 
     if-nez v1, :cond_2
 
-    .line 456
+    .line 465
     aget-object v0, v0, v3
 
     invoke-static {v0}, Ljava/lang/String;->valueOf(Ljava/lang/Object;)Ljava/lang/String;
@@ -1274,7 +1298,7 @@
 
     goto :goto_0
 
-    .line 459
+    .line 468
     :cond_2
     iget-object v5, p0, Lcom/android/server/input/TbPenHaptic;->mGatt:Landroid/bluetooth/BluetoothGatt;
 
@@ -1292,7 +1316,7 @@
 
     move-result v1
 
-    .line 460
+    .line 469
     aget-object v3, v0, v3
 
     invoke-static {v3}, Ljava/lang/String;->valueOf(Ljava/lang/Object;)Ljava/lang/String;
@@ -1333,12 +1357,12 @@
 
     invoke-static {v4, v3}, Landroid/util/Slog;->d(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 461
+    .line 470
     iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mInFlight:[Ljava/lang/Object;
 
     if-eqz v1, :cond_0
 
-    .line 463
+    .line 472
     new-instance v0, Ljava/lang/StringBuilder;
 
     const-string v3, "start "
@@ -1360,14 +1384,14 @@
 .method private ready(Landroid/bluetooth/BluetoothGatt;I)V
     .locals 4
 
-    .line 323
+    .line 332
     const-string v0, "TbPenHaptic"
 
     const/4 v1, 0x1
 
     if-eqz p2, :cond_1
 
-    .line 324
+    .line 333
     iget v2, p0, Lcom/android/server/input/TbPenHaptic;->mDiscoverTries:I
 
     add-int/2addr v2, v1
@@ -1378,7 +1402,7 @@
 
     if-ge v2, v1, :cond_0
 
-    .line 325
+    .line 334
     new-instance v1, Ljava/lang/StringBuilder;
 
     const-string v2, "service discovery status "
@@ -1397,7 +1421,7 @@
 
     invoke-static {v0, p2}, Landroid/util/Slog;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 326
+    .line 335
     iget-object p2, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
 
     new-instance v0, Lcom/android/server/input/TbPenHaptic$$ExternalSyntheticLambda1;
@@ -1416,11 +1440,11 @@
 
     return-void
 
-    .line 332
+    .line 341
     :cond_0
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mDevice:Landroid/bluetooth/BluetoothDevice;
 
-    .line 333
+    .line 342
     new-instance v0, Ljava/lang/StringBuilder;
 
     const-string v1, "service discovery failed ("
@@ -1439,12 +1463,12 @@
 
     invoke-direct {p0, p2}, Lcom/android/server/input/TbPenHaptic;->release(Ljava/lang/String;)V
 
-    .line 334
+    .line 343
     invoke-direct {p0, p1}, Lcom/android/server/input/TbPenHaptic;->scheduleReconnect(Landroid/bluetooth/BluetoothDevice;)V
 
     return-void
 
-    .line 338
+    .line 347
     :cond_1
     sget-object p2, Lcom/android/server/input/TbPenHaptic;->HAPTIC_SERVICE:Ljava/util/UUID;
 
@@ -1454,7 +1478,7 @@
 
     if-eqz p1, :cond_4
 
-    .line 339
+    .line 348
     sget-object v2, Lcom/android/server/input/TbPenHaptic;->CHAR_CONTINUOUS:Ljava/util/UUID;
 
     invoke-virtual {p1, v2}, Landroid/bluetooth/BluetoothGattService;->getCharacteristic(Ljava/util/UUID;)Landroid/bluetooth/BluetoothGattCharacteristic;
@@ -1465,21 +1489,21 @@
 
     goto :goto_0
 
-    .line 345
+    .line 354
     :cond_2
     iput-boolean v1, p0, Lcom/android/server/input/TbPenHaptic;->mReady:Z
 
     const/4 p1, 0x0
 
-    .line 346
+    .line 355
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mSentCon:[B
 
-    .line 347
+    .line 356
     invoke-static {v1}, Lcom/android/server/input/TbPenHaptic;->setTouchHaptics(I)Z
 
     move-result p1
 
-    .line 348
+    .line 357
     new-instance v2, Ljava/lang/StringBuilder;
 
     const-string v3, "ready, touch haptics "
@@ -1494,7 +1518,7 @@
 
     invoke-static {v0, p1}, Landroid/util/Slog;->i(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 350
+    .line 359
     sget-object p1, Lcom/android/server/input/TbPenHaptic;->CHAR_SWITCH:Ljava/util/UUID;
 
     new-array v0, v1, [B
@@ -1505,23 +1529,23 @@
 
     invoke-direct {p0, p2, p1, v0}, Lcom/android/server/input/TbPenHaptic;->write(Ljava/util/UUID;Ljava/util/UUID;[B)V
 
-    .line 351
+    .line 360
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->sendTouchMode()V
 
-    .line 352
+    .line 361
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->inUse()Z
 
     move-result p1
 
     if-eqz p1, :cond_3
 
-    .line 353
+    .line 362
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->arm()V
 
     :cond_3
     return-void
 
-    .line 341
+    .line 350
     :cond_4
     :goto_0
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mUnsupported:Ljava/util/HashSet;
@@ -1530,7 +1554,7 @@
 
     invoke-virtual {p1, p2}, Ljava/util/HashSet;->add(Ljava/lang/Object;)Z
 
-    .line 342
+    .line 351
     const-string p1, "no haptic service"
 
     invoke-direct {p0, p1}, Lcom/android/server/input/TbPenHaptic;->release(Ljava/lang/String;)V
@@ -1541,17 +1565,17 @@
 .method private release(Ljava/lang/String;)V
     .locals 2
 
-    .line 366
+    .line 375
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->cancelReconnect()V
 
-    .line 367
+    .line 376
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mGatt:Landroid/bluetooth/BluetoothGatt;
 
     if-nez v0, :cond_0
 
     return-void
 
-    .line 370
+    .line 379
     :cond_0
     new-instance v0, Ljava/lang/StringBuilder;
 
@@ -1569,33 +1593,33 @@
 
     invoke-static {v0, p1}, Landroid/util/Slog;->i(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 371
+    .line 380
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mGatt:Landroid/bluetooth/BluetoothGatt;
 
     invoke-virtual {p1}, Landroid/bluetooth/BluetoothGatt;->disconnect()V
 
-    .line 372
+    .line 381
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mGatt:Landroid/bluetooth/BluetoothGatt;
 
     invoke-virtual {p1}, Landroid/bluetooth/BluetoothGatt;->close()V
 
     const/4 p1, 0x0
 
-    .line 373
+    .line 382
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mGatt:Landroid/bluetooth/BluetoothGatt;
 
-    .line 374
+    .line 383
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mDevice:Landroid/bluetooth/BluetoothDevice;
 
-    .line 375
+    .line 384
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mAddress:Ljava/lang/String;
 
-    .line 376
+    .line 385
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->unready()V
 
     const/4 p0, 0x0
 
-    .line 377
+    .line 386
     invoke-static {p0}, Lcom/android/server/input/TbPenHaptic;->setTouchHaptics(I)Z
 
     return-void
@@ -1604,7 +1628,7 @@
 .method private static safe(Ljava/lang/String;Ljava/lang/Runnable;)Ljava/lang/Runnable;
     .locals 1
 
-    .line 110
+    .line 111
     new-instance v0, Lcom/android/server/input/TbPenHaptic$$ExternalSyntheticLambda3;
 
     invoke-direct {v0, p1, p0}, Lcom/android/server/input/TbPenHaptic$$ExternalSyntheticLambda3;-><init>(Ljava/lang/Runnable;Ljava/lang/String;)V
@@ -1615,15 +1639,22 @@
 .method private scheduleReconnect(Landroid/bluetooth/BluetoothDevice;)V
     .locals 2
 
-    .line 302
+    .line 308
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->cancelReconnect()V
 
     if-nez p1, :cond_0
 
     return-void
 
-    .line 306
+    .line 312
     :cond_0
+    invoke-virtual {p1}, Landroid/bluetooth/BluetoothDevice;->getAddress()Ljava/lang/String;
+
+    move-result-object v0
+
+    iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mReconnectAddress:Ljava/lang/String;
+
+    .line 313
     new-instance v0, Lcom/android/server/input/TbPenHaptic$$ExternalSyntheticLambda0;
 
     invoke-direct {v0, p0, p1}, Lcom/android/server/input/TbPenHaptic$$ExternalSyntheticLambda0;-><init>(Lcom/android/server/input/TbPenHaptic;Landroid/bluetooth/BluetoothDevice;)V
@@ -1636,7 +1667,7 @@
 
     iput-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mReconnect:Ljava/lang/Runnable;
 
-    .line 312
+    .line 320
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
 
     const-wide/16 v0, 0x7d0
@@ -1649,7 +1680,7 @@
 .method private sendTouchMode()V
     .locals 5
 
-    .line 439
+    .line 448
     iget-boolean v0, p0, Lcom/android/server/input/TbPenHaptic;->mReady:Z
 
     if-eqz v0, :cond_0
@@ -1658,7 +1689,7 @@
 
     if-eqz v0, :cond_0
 
-    .line 440
+    .line 449
     sget-object v1, Lcom/android/server/input/TbPenHaptic;->SENSOR_SERVICE:Ljava/util/UUID;
 
     sget-object v2, Lcom/android/server/input/TbPenHaptic;->CHAR_SENSOR:Ljava/util/UUID;
@@ -1690,66 +1721,66 @@
 
     const-string v0, "setHaptics "
 
-    .line 499
+    .line 508
     const-string v1, "vendor.lenovo.hardware.touchscreen.ITouchscreen/default"
 
     invoke-static {v1}, Landroid/os/ServiceManager;->checkService(Ljava/lang/String;)Landroid/os/IBinder;
 
     move-result-object v1
 
-    .line 500
+    .line 509
     const-string v2, "TbPenHaptic"
 
     const/4 v3, 0x0
 
     if-nez v1, :cond_0
 
-    .line 501
+    .line 510
     const-string p0, "no vendor.lenovo.hardware.touchscreen.ITouchscreen"
 
     invoke-static {v2, p0}, Landroid/util/Slog;->w(Ljava/lang/String;Ljava/lang/String;)I
 
     return v3
 
-    .line 504
+    .line 513
     :cond_0
     invoke-static {}, Landroid/os/Parcel;->obtain()Landroid/os/Parcel;
 
     move-result-object v4
 
-    .line 505
+    .line 514
     invoke-static {}, Landroid/os/Parcel;->obtain()Landroid/os/Parcel;
 
     move-result-object v5
 
-    .line 507
+    .line 516
     :try_start_0
     const-string v6, "vendor.lenovo.hardware.touchscreen.ITouchscreen"
 
     invoke-virtual {v4, v6}, Landroid/os/Parcel;->writeInterfaceToken(Ljava/lang/String;)V
 
-    .line 508
+    .line 517
     invoke-virtual {v4, p0}, Landroid/os/Parcel;->writeInt(I)V
 
     const/16 v6, 0xe
 
-    .line 509
+    .line 518
     invoke-interface {v1, v6, v4, v5, v3}, Landroid/os/IBinder;->transact(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z
 
-    .line 510
+    .line 519
     invoke-virtual {v5}, Landroid/os/Parcel;->readException()V
 
-    .line 511
+    .line 520
     invoke-virtual {v5}, Landroid/os/Parcel;->readBoolean()Z
 
     move-result p0
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
-    .line 516
+    .line 525
     invoke-virtual {v4}, Landroid/os/Parcel;->recycle()V
 
-    .line 517
+    .line 526
     invoke-virtual {v5}, Landroid/os/Parcel;->recycle()V
 
     return p0
@@ -1757,7 +1788,7 @@
     :catchall_0
     move-exception v1
 
-    .line 513
+    .line 522
     :try_start_1
     new-instance v6, Ljava/lang/StringBuilder;
 
@@ -1773,10 +1804,10 @@
     :try_end_1
     .catchall {:try_start_1 .. :try_end_1} :catchall_1
 
-    .line 516
+    .line 525
     invoke-virtual {v4}, Landroid/os/Parcel;->recycle()V
 
-    .line 517
+    .line 526
     invoke-virtual {v5}, Landroid/os/Parcel;->recycle()V
 
     return v3
@@ -1784,25 +1815,25 @@
     :catchall_1
     move-exception p0
 
-    .line 516
+    .line 525
     invoke-virtual {v4}, Landroid/os/Parcel;->recycle()V
 
-    .line 517
+    .line 526
     invoke-virtual {v5}, Landroid/os/Parcel;->recycle()V
 
-    .line 518
+    .line 527
     throw p0
 .end method
 
 .method private stop()V
     .locals 6
 
-    .line 407
+    .line 416
     sget-object v0, Lcom/android/server/input/TbPenHaptic;->sLock:Ljava/lang/Object;
 
     monitor-enter v0
 
-    .line 408
+    .line 417
     :try_start_0
     invoke-static {}, Landroid/os/SystemClock;->uptimeMillis()J
 
@@ -1818,7 +1849,7 @@
 
     if-gez v5, :cond_0
 
-    .line 410
+    .line 419
     iget-object v5, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
 
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic;->mStop:Ljava/lang/Runnable;
@@ -1827,7 +1858,7 @@
 
     invoke-virtual {v5, p0, v3, v4}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
 
-    .line 411
+    .line 420
     monitor-exit v0
 
     return-void
@@ -1835,15 +1866,15 @@
     :cond_0
     const/4 v1, 0x0
 
-    .line 413
+    .line 422
     iput-boolean v1, p0, Lcom/android/server/input/TbPenHaptic;->mInUse:Z
 
-    .line 414
+    .line 423
     monitor-exit v0
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
-    .line 415
+    .line 424
     iget-boolean v0, p0, Lcom/android/server/input/TbPenHaptic;->mReady:Z
 
     if-eqz v0, :cond_1
@@ -1852,12 +1883,12 @@
 
     if-eqz v0, :cond_1
 
-    .line 416
+    .line 425
     sget-object v0, Lcom/android/server/input/TbPenHaptic;->STOP:[B
 
     iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mWantCon:[B
 
-    .line 417
+    .line 426
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->syncCon()V
 
     :cond_1
@@ -1866,7 +1897,7 @@
     :catchall_0
     move-exception p0
 
-    .line 414
+    .line 423
     :try_start_1
     monitor-exit v0
     :try_end_1
@@ -1878,7 +1909,7 @@
 .method private syncCon()V
     .locals 5
 
-    .line 423
+    .line 432
     iget-boolean v0, p0, Lcom/android/server/input/TbPenHaptic;->mReady:Z
 
     if-eqz v0, :cond_4
@@ -1897,7 +1928,7 @@
 
     goto :goto_0
 
-    .line 426
+    .line 435
     :cond_0
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mInFlight:[Ljava/lang/Object;
 
@@ -1917,7 +1948,7 @@
 
     goto :goto_0
 
-    .line 429
+    .line 438
     :cond_1
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mQueue:Ljava/util/ArrayDeque;
 
@@ -1938,7 +1969,7 @@
 
     check-cast v2, [Ljava/lang/Object;
 
-    .line 430
+    .line 439
     sget-object v3, Lcom/android/server/input/TbPenHaptic;->CHAR_CONTINUOUS:Ljava/util/UUID;
 
     aget-object v4, v2, v1
@@ -1951,14 +1982,14 @@
 
     const/4 v0, 0x2
 
-    .line 431
+    .line 440
     iget-object p0, p0, Lcom/android/server/input/TbPenHaptic;->mWantCon:[B
 
     aput-object p0, v2, v0
 
     return-void
 
-    .line 435
+    .line 444
     :cond_3
     sget-object v0, Lcom/android/server/input/TbPenHaptic;->HAPTIC_SERVICE:Ljava/util/UUID;
 
@@ -1978,23 +2009,23 @@
 
     const/4 v0, 0x0
 
-    .line 358
+    .line 367
     iput-boolean v0, p0, Lcom/android/server/input/TbPenHaptic;->mReady:Z
 
     const/4 v0, 0x0
 
-    .line 359
+    .line 368
     iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mInFlight:[Ljava/lang/Object;
 
-    .line 360
+    .line 369
     iget-object v1, p0, Lcom/android/server/input/TbPenHaptic;->mQueue:Ljava/util/ArrayDeque;
 
     invoke-virtual {v1}, Ljava/util/ArrayDeque;->clear()V
 
-    .line 361
+    .line 370
     iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mWantCon:[B
 
-    .line 362
+    .line 371
     iput-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mSentCon:[B
 
     return-void
@@ -2003,7 +2034,7 @@
 .method private write(Ljava/util/UUID;Ljava/util/UUID;[B)V
     .locals 2
 
-    .line 445
+    .line 454
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mQueue:Ljava/util/ArrayDeque;
 
     const/4 v1, 0x1
@@ -2016,7 +2047,7 @@
 
     invoke-virtual {v0, p1}, Ljava/util/ArrayDeque;->add(Ljava/lang/Object;)Z
 
-    .line 446
+    .line 455
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->pump()V
 
     return-void
@@ -2025,19 +2056,19 @@
 .method private written(ZLjava/lang/String;)V
     .locals 6
 
-    .line 470
+    .line 479
     iget-object v0, p0, Lcom/android/server/input/TbPenHaptic;->mInFlight:[Ljava/lang/Object;
 
     const/4 v1, 0x0
 
-    .line 471
+    .line 480
     iput-object v1, p0, Lcom/android/server/input/TbPenHaptic;->mInFlight:[Ljava/lang/Object;
 
     if-nez v0, :cond_0
 
     return-void
 
-    .line 475
+    .line 484
     :cond_0
     sget-object v2, Lcom/android/server/input/TbPenHaptic;->CHAR_CONTINUOUS:Ljava/util/UUID;
 
@@ -2055,7 +2086,7 @@
 
     const/4 p1, 0x2
 
-    .line 478
+    .line 487
     aget-object p1, v0, p1
 
     check-cast p1, [B
@@ -2067,7 +2098,7 @@
     :cond_1
     const/4 p1, 0x3
 
-    .line 480
+    .line 489
     aget-object p1, v0, p1
 
     check-cast p1, [I
@@ -2086,7 +2117,7 @@
 
     if-ge v5, p1, :cond_2
 
-    .line 481
+    .line 490
     aget-object p1, v0, v3
 
     invoke-static {p1}, Ljava/lang/String;->valueOf(Ljava/lang/Object;)Ljava/lang/String;
@@ -2117,12 +2148,12 @@
 
     invoke-static {v4, p1}, Landroid/util/Slog;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 482
+    .line 491
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mQueue:Ljava/util/ArrayDeque;
 
     invoke-virtual {p1, v0}, Ljava/util/ArrayDeque;->addFirst(Ljava/lang/Object;)V
 
-    .line 483
+    .line 492
     iget-object p1, p0, Lcom/android/server/input/TbPenHaptic;->mHandler:Landroid/os/Handler;
 
     new-instance p2, Lcom/android/server/input/TbPenHaptic$$ExternalSyntheticLambda2;
@@ -2141,7 +2172,7 @@
 
     return-void
 
-    .line 486
+    .line 495
     :cond_2
     aget-object p1, v0, v3
 
@@ -2175,17 +2206,17 @@
 
     if-eqz v2, :cond_3
 
-    .line 488
+    .line 497
     iput-object v1, p0, Lcom/android/server/input/TbPenHaptic;->mSentCon:[B
 
     :cond_3
     :goto_0
     if-eqz v2, :cond_4
 
-    .line 492
+    .line 501
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->syncCon()V
 
-    .line 494
+    .line 503
     :cond_4
     invoke-direct {p0}, Lcom/android/server/input/TbPenHaptic;->pump()V
 
