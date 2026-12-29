@@ -20,10 +20,12 @@ manager takes KEYCODE_BUTTON_STYLUS_PRIMARY and the stylus remote control reacts
 
 No Xiaomi pen has a single key, and the drawing (MiuiStylusPen in SecurityCoreAdd) always cycles two labels,
 "速记键" and "截图键", at two points on the rocker. A static product overlay for com.miui.securitycore
-(TB710FUStylusOneKeyOverlay) gives both labels the same text ("按键" / "按鍵" / "Button", in every locale the app has)
+(TB710FUStylusOneKeyOverlay) gives both labels the same text in every language folder the app translates them in ("按键" / "按鍵" in
+Chinese, "Button" in the others)
 and puts the second point where the first one is (stylus_diagram_demo_second_x_ratio = first, read from the official
 APK for each folder that has it), so the page shows one key. The app declares no <overlayable>, so a preinstalled
-overlay may change these; SecurityCoreAdd uses the two strings only in that drawing.
+overlay may change these; SecurityCoreAdd uses the two strings only in the pen drawings (this one and the laser pen's,
+which is not used for a generation 4 pen).
 
 Like the other dex patches only the dex with InputManagerService goes through apktool (the new class is added to the
 same dex); the jar is the original one entry by entry with only that dex replaced, then zipalign. When an anchor is
@@ -153,14 +155,20 @@ def build_overlay(apk, work):
         miuicamera.run([t['apktool'], 'd', '-s', '-f', '-o', dec, apk], 'apktool 解包 SecurityCoreAdd 的资源')
         res = os.path.join(dec, 'res')
         values, done = {}, {}
-        for folder, label in LABELS.items():
+        for folder in sorted(os.listdir(res)):
             path = os.path.join(res, folder, 'strings.xml')
-            if folder == 'values' or os.path.isdir(os.path.join(res, folder)):
-                if any(_read(path, 'string', k) is None for k in LABEL_KEYS):
-                    raise Skip(f'SecurityCoreAdd 的 {folder}/strings.xml 里没有 {"、".join(LABEL_KEYS)}')
-                values[f'{folder}/strings.xml' if folder != 'values' else 'strings.xml'] = (
-                    '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n' +
-                    ''.join(f'    <string name="{k}">{label}</string>\n' for k in LABEL_KEYS) + '</resources>\n')
+            found = [_read(path, 'string', k) is not None for k in LABEL_KEYS]
+            if not any(found):
+                continue
+            if not all(found):
+                raise Skip(f'SecurityCoreAdd 的 {folder}/strings.xml 里只有 {LABEL_KEYS[found.index(True)]} 一个')
+            # every language the app translates them into needs its own entry, or the app's own one wins
+            label = LABELS.get(folder, LABELS['values'])
+            values[f'{folder}/strings.xml' if folder != 'values' else 'strings.xml'] = (
+                '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n' +
+                ''.join(f'    <string name="{k}">{label}</string>\n' for k in LABEL_KEYS) + '</resources>\n')
+        if 'strings.xml' not in values or any(f'{f}/strings.xml' not in values for f in LABELS if f != 'values'):
+            raise Skip(f'SecurityCoreAdd 的 values / 中文 strings.xml 里没有 {"、".join(LABEL_KEYS)}')
         for folder in sorted(os.listdir(res)):
             if not folder.startswith('values'):
                 continue
@@ -179,7 +187,6 @@ def build_overlay(apk, work):
         signed = brightness.package_overlay(OVERLAY_NAME, OVERLAY_PACKAGE, values, os.path.join(work, 'pkg'),
                                             priority=2000, what='手写笔单键 overlay', target=OVERLAY_TARGET)
         with open(signed, 'rb') as f:
-            return f.read(), {'second_x_ratio': done, 'label_folders': sorted(f for f in LABELS if
-                                                                               f == 'values' or os.path.isdir(os.path.join(res, f)))}
+            return f.read(), {'second_x_ratio': done, 'label_folders': len([k for k in values if k.endswith('strings.xml')])}
     finally:
         shutil.rmtree(work, ignore_errors=True)
