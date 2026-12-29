@@ -40,9 +40,9 @@ OEM_EFFECTIVE = {
     # #165: sha256 read by the reporter (1 MiB partition a66b8958…); recognised by hash only (in UNANALYSED below)
     'e915339d453cf4a4f755d81706cc1e10a2b474fab9bcb630dbb00500f280b143': 'ZUXOS 2.5.10.114（联想官方原厂，Android 17）',
     # #235: ROW 18.5.10.114, both slots of one tablet (1 MiB partitions ee96eda2… / a2450a05…; 7B34B551… 2 references
-    # against the test key 1, MBN v7 common metadata the same as the 279 ABL's)
+    # against the test key 1, MBN v7 common and OEM metadata the same as the 279 ABL's; the other slot's version is not known)
     'c2dfbcdd59968ce046a7e30a78fc64c8d363cae5bfaa9a5181af0b4cc1a09cd5': 'ROW 18.5.10.114（联想官方原厂，Android 17）',
-    '2d84b8f67bec4758b8e59863e094d229b1dbb6035db9d3fc4346b153ac791886': 'ROW 18.5.10.114 另一槽（联想官方原厂）',
+    '2d84b8f67bec4758b8e59863e094d229b1dbb6035db9d3fc4346b153ac791886': '联想官方原厂（ROW 18.5.10.114 平板的另一槽，版本不明，可能是 OTA 前的旧版）',
     # the older stock ABL an A/B OTA to 495 / 519 leaves in the other slot (installer #147, #86 here)
     'e0e7b6bdfbc2dedeeebae262e84cd909b8bf126def8cfd9ec1983c6a5d11e9aa': '联想官方原厂（OTA 前的旧版本）',
 }
