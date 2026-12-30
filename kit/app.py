@@ -706,7 +706,10 @@ def edit_build_options():
         # package name, arm64 libraries and Microsoft's signature are checked by the framework step of the build
         # (it runs with the build tools; Windows' native Python here has no apksigner on PATH)
         print('✅ 已记下；构建的 framework 步骤会核对包名、arm64 库和微软签名，不对会停下')
-        rel = os.path.relpath(path, WORK)
+        try:
+            rel = os.path.relpath(path, WORK)
+        except ValueError:      # Windows: another drive than the kit
+            rel = '..'
         o['edge_apk'] = path if rel.startswith('..') else rel
     if o != build_options() and load_progress():
         save_progress(0)        # the find and nofind framework must be built with the same options
