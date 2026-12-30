@@ -52,8 +52,10 @@ BROWSER_DIR = 'priv-app/MIUIBrowserPad'
 EDGE_DIR = 'data-app/MicrosoftEdge'
 EDGE_PACKAGE = 'com.microsoft.emmx'
 EDGE_META_FROM = 'data-app/MIUICalculator'     # an ordinary data-app: user-removable, updated by the app store
-# SHA-256 of Microsoft's Edge for Android signing certificate (the same for the Google Play and Chinese store builds)
-EDGE_SIGNERS = ()
+# SHA-256 of the Edge for Android signing certificate, read from Edge 159.0.4402.72 of the Xiaomi app store
+# (CN=Microsoft Corporation Third Party Marketplace (Do Not Trust), OU=Microsoft Edge for Android). The Google Play
+# build was not checked; add its digest here once read from a genuine copy.
+EDGE_SIGNERS = ('01e1999710a82c2749b4d50c445dc85d670b6136089d0a766a73827c82a1eac9',)
 
 
 def parse(spec):
