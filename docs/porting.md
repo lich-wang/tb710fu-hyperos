@@ -116,6 +116,37 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
 
 开启 `input_shortcut_support_ai_key` 后，设置里会露出小米原生 AI 键设置页（`com.miui.securitycore` 的 `GestureShortcutAiKeySettingsActivity`）。`OS4.0.14.0.XPZCNXM` 的 `product/app/SecurityCoreAdd/SecurityCoreAdd.apk` 把这些页面的字符串资源（`gesture_shortcut_ai_key_*`）留成了占位符 `a`/`a1`…，而原厂 `MiuiSecurityCoreOverlay.apk` 只有 dimen/drawable/raw、没有文字翻译。`framework` 因此再加一个静态 product overlay `TB710FUAIKeyChineseOverlay.apk`（`tools/tb/aikeyzh.py`，priority 2000，target `com.miui.securitycore`），只覆盖设置页可见的中文标签（AI键 / 短按 / 长按 / 超级小爱记忆 / 语音笔记等）。设置应用里那一行入口的文字是它自己的 `com.android.settings:string/ai_key_settings`（同样是占位符 `a`），所以另有一个 `TB710FUAIKeySettingsChineseOverlay.apk`（target `com.android.settings`，priority 2000）把它改成 `联想键盘AI键自定义设置`。两者都复用 `brightness.package_overlay` 的签名打包，只改文字资源，不改 SecurityCoreAdd.apk 或 Settings.apk。
 
+## 可选精简（`framework --debloat`、`--edge-apk`）
+
+默认构建不删任何预装应用。`framework --debloat` 按组删 product 里的应用目录（`tools/tb/debloat.py`），只写 `--debloat` 就是标了“默认”的五组；
+也可以写组名列表，例如 `--debloat=default,+games`、`--debloat=-xiaoai`。这个小米版本里没有的目录跳过并记进 `framework.json`。
+删掉的应用不会让 `/data` 变大（super 里的分区按内容大小建），省下的是第一次开机安装 data-app 的时间和系统应用的常驻进程（小爱两个进程合计约 500 MB PSS）。
+
+| 组 | 默认 | 删除的目录 | 影响 |
+|---|---|---|---|
+| `xiaoai` | ✔ | `priv-app/VoiceAssistAndroidT`、`app/VoiceTrigger`、`data-app/VoiceAssistProxy`、`data-app/MIUIXiaoAiSpeechEngine`、`overlay/VoiceAssistAndroidOverlay` | 原装键盘 AI 键默认打开小爱，删后没有反应 |
+| `tracking` | ✔ | `app/AnalyticsCore`、`app/MSA` | 小米使用统计上报、系统广告（两个常驻进程）；不影响小米账号、云服务、推送 |
+| `familyguard` | ✔ | `priv-app/kidspace`、`app/MIUIgreenguard` | 儿童空间、家人守护（设置里的“安全守护”：家长用小米账号远程看孩子设备的位置、管使用时长、防诈骗提醒） |
+| `thirdparty` | ✔ | `data-app/com.netease.cloudmusic`、`com.kmxs.reader`、`net.huanci.hsjpro`、`iFlytekIME` | 网易云音乐、七猫小说、画世界 Pro、讯飞输入法；搜狗、百度输入法保留（百度提供随手写的手写识别） |
+| `xiaomi` | ✔ | `data-app/MiShop`、`MIpayPad_NO_NFC`、`OS4VipAccountPad`、`MIUIHuanji`、`XMRemoteController`、`MiRemoteControl`、`MIUIGameCenterPad`、`MIUIDuokanReaderPad`、`MIUIEmail`，`priv-app/MIUIYellowPagePad`、`app/MiBugReportOS4` | 商城、钱包、会员、换机、遥控器、游戏中心、多看、邮箱、黄页、问题反馈（平板没有红外、NFC、通话） |
+| `games` | | `priv-app/MiniGameService`、`priv-app/MiGameCenterSDKService` | 小米渠道版游戏的登录和支付要用游戏 SDK 服务 |
+| `pc` | | `data-app/WpsLauncher`、`CadLauncher`、`CAJLauncher` | 小米 PC 模式里的 WPS PC 版、CAD 看图、CAJ（约 1.3 GB） |
+
+**升级时**（参考平板 `flash --stage system` 实测）：没更新过的 `priv-app` / `app` / `overlay` 应用随系统分区一起消失；
+`data-app` 里的应用第一次开机时已经装成普通应用，还有在应用商店更新过的系统应用（例如小爱、AnalyticsCore、MSA，更新版在 `/data/app`），
+升级后都留着，变成普通应用（不再有系统标记）：在设置里卸载，或 `adb uninstall <包名>`。全新刷入时不会装上。
+
+不删的：电话相关、WebView、谷歌服务、安全中心、设置、桌面、主题、小米互联（MiLink / Mirror）、查找设备（小米账号登录要用）、
+本项目加的人脸 / PC 引擎 / 微距，以及打了规格补丁的 HTMLViewer。
+
+`--edge-apk <文件>` 用 Microsoft Edge 替换小米浏览器（删 `priv-app/MIUIBrowserPad`）：放进 `product/data-app/MicrosoftEdge`，
+第一次开机装成普通应用，可以卸载、可以在应用商店更新。微软不提供安卓安装包的直接下载、许可也不允许本项目转发，所以 APK 由用户自己提供
+（例如在装了 Edge 的设备上 `adb shell pm path com.microsoft.emmx` 后 `adb pull` 出 base.apk）。构建时核对：包名 `com.microsoft.emmx`、
+带 arm64-v8a 库的完整单个 APK（Google Play 拆分安装导出的 base.apk 不行）、签名证书的 sha256 等于微软 Edge 的（`debloat.EDGE_SIGNERS`），
+`framework.json` 记下 APK 的 sha256。
+
+工具包菜单 `s` 设置这两项（存在 `work/build-options.json`），之后每次 `m` 构建的两个 `framework` 步骤都带上。
+
 ## 下一步
 
 - **#6（vendor/odm）✅**：`tb710fu.py vendor`。

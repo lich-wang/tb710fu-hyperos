@@ -34,7 +34,7 @@ Python 3.8+, standard library only; 9008 needs bkerler/edl at sources.EDL_COMMIT
 import argparse, json, os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tb import abl, backup, bootchain, check, clean, doctor, flash, framework, lenovo, package, report, sources, stock, vendor, xiaomi  # noqa: E402
+from tb import abl, backup, bootchain, check, clean, debloat, doctor, flash, framework, lenovo, package, report, sources, stock, vendor, xiaomi  # noqa: E402
 
 
 def cmd_check(a):
@@ -148,7 +148,7 @@ def cmd_vendor(a):
 def cmd_framework(a):
     try:
         out, res = framework.build(a.xiaomi, keep_finddevice=not a.no_finddevice, debug=a.debug, face_apk=a.face_apk,
-                                   with_face=not a.no_face)
+                                   with_face=not a.no_face, trim=debloat.parse(a.debloat), edge_apk=a.edge_apk)
     except sources.SourceError as e:
         sys.exit(f'\n{e}')
     return 0 if framework.report(out, res) else 1
@@ -260,6 +260,12 @@ def main():
     f.add_argument('--debug', action='store_true', help='调试版：开机就有免授权 adb')
     f.add_argument('--face-apk', help='小米软件人脸解锁 APK 的本地文件（默认自动从小米官方包或本项目 Release 下载，按 sha256 核对）')
     f.add_argument('--no-face', action='store_true', help='不启用人脸解锁（隐藏设置里的入口）')
+    f.add_argument('--debloat', nargs='?', const='default', metavar='组',
+                   help='精简预装应用（默认不精简）。只写 --debloat = 默认几组；也可写组名列表，'
+                        '如 --debloat=default,+games 或 --debloat=-xiaoai（带 - 时要用等号）。组：' + '、'.join(
+                            n + ('（默认）' if n in debloat.DEFAULT else '') for n in debloat.NAMES)
+                        + '；每组删什么见 docs/porting.md「可选精简」')
+    f.add_argument('--edge-apk', help='用这个 Microsoft Edge APK（com.microsoft.emmx，arm64，微软签名）替换小米浏览器')
     c = sub.add_parser('bootchain', help='启动链 + 各分区 verity，按设备回滚索引用测试密钥签名')
     c.add_argument('--lenovo', help='pull 的输出目录（默认最新）')
     c.add_argument('--vendor-dir', help='vendor 的输出目录（默认最新）')

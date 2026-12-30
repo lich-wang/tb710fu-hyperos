@@ -83,6 +83,10 @@ def build(find_dir=None, nofind_dir=None, allow_debug=False):
     if face['find'] != face['nofind']:
         raise SourceError(f'两份框架一份带人脸解锁、一份不带（find={face["find"]}，nofind={face["nofind"]}）：'
                           '多半是其中一次没下载到人脸 APK，重跑那一次 framework 和对应的 bootchain')
+    trim = {k: (sorted(fwv[k].get('debloat') or {}), (fwv[k].get('edge') or {}).get('sha256')) for k in fwv}
+    if trim['find'] != trim['nofind']:
+        raise SourceError(f'两份框架的精简选项不同（find：{trim["find"]}，nofind：{trim["nofind"]}）：'
+                          '两次 framework 要用同样的 --debloat / --edge-apk，重跑其中一次和对应的 bootchain')
     for n in COMMON + ('vendor', 'odm', 'vendor_dlkm', 'system_dlkm', 'system', 'system_ext'):
         a, b = bc['find']['images'][n]['sha256'], bc['nofind']['images'][n]['sha256']
         if a != b:

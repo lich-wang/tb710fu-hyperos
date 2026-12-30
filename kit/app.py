@@ -647,15 +647,85 @@ BUILD_SPACE = 100 << 30   # lenovo 15 + import 11 + build 41 + package 21 GB mea
 BUILD_CMDS = ('pull', 'import', 'vendor', 'framework', 'bootchain', 'package')
 
 
+OPTIONS = os.path.join(WORK, 'build-options.json')   # menu s: optional trimming / Edge, used by every later build
+
+
+def build_options():
+    try:
+        with open(OPTIONS, encoding='utf-8') as f:
+            o = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return o if isinstance(o, dict) else {}
+
+
+def framework_extra():
+    o, extra = build_options(), []
+    if o.get('debloat'):
+        extra.append('--debloat=' + o['debloat'])
+    if o.get('edge_apk'):
+        # stored relative to work/ when it is inside it: the folder moves with work/ to a newer kit
+        extra += ['--edge-apk', os.path.join(WORK, o['edge_apk'])]
+    return extra
+
+
+def edit_build_options():
+    """Menu s: which preinstall groups the framework step trims, and an Edge APK in place of the Xiaomi browser."""
+    tools_dir = os.path.join(TOOL, 'tools')
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from tb import debloat
+    o = build_options()
+    print('构建选项（之后每次选 m 构建都按这里来；改完要重新构建、再升级才会到平板上）\n')
+    print('精简预装应用，可选的组：')
+    print(debloat.describe())
+    print(f'\n现在：{o.get("debloat") or "不精简"}')
+    line = input('输入 d = 默认几组，n = 不精简，或组名列表（例如 default,+games、-xiaoai），直接回车不改：').strip()
+    if line:
+        spec = '' if line == 'n' else ('default' if line == 'd' else line)
+        try:
+            debloat.parse(spec)
+        except Exception as e:
+            print(f'✗ {e}')
+            return
+        o['debloat'] = spec
+    found = sorted(glob.glob(os.path.join(WORK, '*.apk')))
+    print(f'\nMicrosoft Edge 替换小米浏览器：现在 {o.get("edge_apk") or "不替换"}')
+    print('  微软没有安卓安装包的直接下载；可以在装了 Edge 的手机上导出（adb shell pm path com.microsoft.emmx，'
+          '再 adb pull 那个 base.apk），放进 work 文件夹。')
+    if found:
+        print('  work 里的 APK：' + '、'.join(os.path.basename(x) for x in found))
+    line = input('输入 APK 的文件名或路径，n = 不替换，直接回车不改：').strip().strip('"')
+    if line == 'n':
+        o.pop('edge_apk', None)
+    elif line:
+        path = os.path.abspath(line if os.path.isabs(line) else os.path.join(WORK, line))
+        if not os.path.isfile(path):
+            print(f'✗ 没有这个文件：{path}')
+            return
+        # package name, arm64 libraries and Microsoft's signature are checked by the framework step of the build
+        # (it runs with the build tools; Windows' native Python here has no apksigner on PATH)
+        print('✅ 已记下；构建的 framework 步骤会核对包名、arm64 库和微软签名，不对会停下')
+        rel = os.path.relpath(path, WORK)
+        o['edge_apk'] = path if rel.startswith('..') else rel
+    if o != build_options() and load_progress():
+        save_progress(0)        # the find and nofind framework must be built with the same options
+        print('（选项变了：下次构建从头开始）')
+    with open(OPTIONS, 'w', encoding='utf-8') as f:
+        json.dump(o, f, ensure_ascii=False, indent=1)
+    print(f'\n✅ 已保存：精简 {o.get("debloat") or "不精简"}；浏览器 {"Edge" if o.get("edge_apk") else "小米浏览器"}')
+
+
 def build_steps():
     name, *_ = xiaomi_choice()
     ver = name.split('-')[2]
     fw = f'work/build/framework/{ver}'
+    extra = framework_extra()
     return [('取联想组件（pull，从这台平板的完整备份）', ['pull']),
             ('导入小米官方包（import）', ['import', os.path.join(WORK, name)]),
             ('vendor 侧（vendor）', ['vendor']),
-            ('框架侧，带查找设备（framework）', ['framework']),
-            ('框架侧，不带查找设备（framework --no-finddevice）', ['framework', '--no-finddevice']),
+            ('框架侧，带查找设备（framework）', ['framework'] + extra),
+            ('框架侧，不带查找设备（framework --no-finddevice）', ['framework', '--no-finddevice'] + extra),
             ('启动链，带查找设备（bootchain）', ['bootchain', '--framework-dir', os.path.join(KIT, fw)]),
             ('启动链，不带查找设备（bootchain）', ['bootchain', '--framework-dir', os.path.join(KIT, fw + '-nofind')]),
             ('打包（package）', ['package'])]
@@ -764,6 +834,7 @@ MENU = [
     ('u', '试一下 USB 连接（进 9008 只读一次分区表，然后让平板重启）', ['usb'], False, True),
     (None, '── 构建（不连平板；macOS 约 5 分钟，Windows 约 30 分钟）──', None, False, False),
     ('m', '构建刷机包：取联想组件 → 导入小米包 → vendor → framework → 启动链 → 打包', ['build'], False, False),
+    ('s', '构建选项：精简预装应用、用 Edge 替换小米浏览器（默认都不做）', ['options'], False, False),
     (None, '── 装着 Freedom（只换安卓系统，kShimC 和 Freedom 不动）──', None, False, False),
     ('2', '换安卓系统（带 / 不带查找设备按上次记录）', ['flash', '--stage', 'system'], True, True),
     ('3', '换安卓系统，不带查找设备（清过数据、要重走开机向导时）', ['flash', '--stage', 'system', '--variant', 'nofind'], True, True),
@@ -857,6 +928,8 @@ def run_action(item):
         xiaomi_download()
     elif argv == ['build']:
         build(done)
+    elif argv == ['options']:
+        edit_build_options()
     elif argv == ['verify']:
         if pkg:
             verify(pkg)
