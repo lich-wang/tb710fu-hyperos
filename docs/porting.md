@@ -145,6 +145,9 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
 带 arm64-v8a 库的完整单个 APK（Google Play 拆分安装导出的 base.apk 不行）、签名证书的 sha256 等于微软 Edge 的（`debloat.EDGE_SIGNERS`），
 `framework.json` 记下 APK 的 sha256。
 
+参考平板实测（`flash --stage system` 升级）：Edge 在升级后的第一次开机就从 `data-app` 装上（普通应用、可卸载），小米浏览器因为在应用商店更新过而留下；
+卸掉它以后 Edge 自动成为默认浏览器，点链接打开 Edge（第一次会弹 Edge 自己的隐私声明）。
+
 工具包菜单 `s` 设置这两项（存在 `work/build-options.json`），之后每次 `m` 构建的两个 `framework` 步骤都带上。
 
 ## 下一步
