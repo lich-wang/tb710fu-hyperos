@@ -30,7 +30,7 @@ overlap a unique-data partition (persist, modemst1/2, fsg, fsc, devinfo, frp, ke
 uefivarstore, cdt, ddr, proinfo, lenovolock). Every write is read back; a mismatch stops at once and leaves the
 tablet in 9008 (no reset). The partition table is compared again after the writes.
 """
-import hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile, time
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 
 from . import abl as abl_mod, avb, backup as backup_mod, check, layout
 from .sources import WORK, SourceError
@@ -735,45 +735,20 @@ def run(src, pkg, stage, backup_dir=None, dry_run=False, assume_yes=False, varia
 
 # ---------------------------------------------------------------- adopt
 
-HASHTREE = struct.Struct('>LQQQLLLQQ32sLLLL')     # AVB hashtree descriptor body before its 60 reserved bytes
-
-
 def hashtree_fields(raw):
-    """Partition name, image size, block sizes, algorithm, salt and root digest of a raw hashtree descriptor."""
-    if len(raw) < 16 + HASHTREE.size + 60:
-        raise SourceError('hashtree 描述符不完整')
-    (_, size, _, _, dbs, hbs, _, _, _, alg, nlen, slen, rlen, _) = HASHTREE.unpack_from(raw, 16)
-    p = 16 + HASHTREE.size + 60
-    if p + nlen + slen + rlen > len(raw):
-        raise SourceError('hashtree 描述符损坏')
-    return {'name': raw[p:p + nlen].decode(errors='replace'), 'image_size': size, 'data_block': dbs,
-            'hash_block': hbs, 'alg': alg.split(b'\0')[0].decode(errors='replace'),
-            'salt': raw[p + nlen:p + nlen + slen], 'root': raw[p + nlen + slen:p + nlen + slen + rlen]}
+    """avb.hashtree_fields with SourceError."""
+    try:
+        return avb.hashtree_fields(raw)
+    except ValueError as e:
+        raise SourceError(str(e))
 
 
 def hashtree_root(path, d):
-    """dm-verity root digest of the first d['image_size'] bytes of a file, computed the way avbtool does (sha256:
-    no digest padding; every level padded with zeros to whole hash blocks; the root hashes the last one-block level)."""
-    size, dbs, hbs, salt = d['image_size'], d['data_block'], d['hash_block'], d['salt']
-    if d['alg'] != 'sha256' or dbs < 512 or hbs < 512 or size <= 0 or size % dbs:
-        raise SourceError(f'hashtree 描述符的参数不认识（{d["alg"]}，块 {dbs}/{hbs}，大小 {size}）')
-
-    def h(b):
-        x = hashlib.sha256(salt)
-        x.update(b)
-        return x.digest()
-    level = bytearray()
-    with open(path, 'rb') as f:
-        for _ in range(size // dbs):
-            b = f.read(dbs)
-            if len(b) != dbs:
-                raise SourceError('读到的分区比 hashtree 描述符记录的短')
-            level += h(b)
-    while True:
-        level += b'\0' * (-len(level) % hbs)
-        if len(level) == hbs:
-            return h(bytes(level))
-        level = bytearray(b''.join(h(level[i:i + hbs]) for i in range(0, len(level), hbs)))
+    """avb.hashtree_root with SourceError."""
+    try:
+        return avb.hashtree_root(path, d)
+    except ValueError as e:
+        raise SourceError(str(e))
 
 
 def verified_version(build_prop):

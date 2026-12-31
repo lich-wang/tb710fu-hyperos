@@ -112,6 +112,9 @@ python3 tools/tb710fu.py flash                          # 第一阶段：启动�
 python3 tools/tb710fu.py flash --stage after-setup      # 第二阶段：换带查找设备的 super，数据保留
 ```
 
+9008 读写要插在**电脑直连主板的 USB 口**上，别用扩展坞、延长线；有用户在 USB 3.x 口上备份显示成功、数据却读坏了，换 USB 2.0 口后正常（#277）。
+`pull` 会用备份里的 vbmeta 核对取出的 vendor、odm、*_dlkm、dtbo、init_boot、vendor_boot，对不上就停下：这时换直连的 USB 2.0 口重新 `backup`，再 `pull`。
+
 已经刷好之后，小米出了新版本、或者本项目有了新修复（例如 #48 的小米相机前摄），重新 `import` / 构建 / `package`，然后不清数据升级：
 
 ```bash

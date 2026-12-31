@@ -186,6 +186,47 @@ def fresh_dir(path, source):
 
 # ---------------------------------------------------------------- from a backup
 
+def verify_with_vbmeta(out):
+    """Check every extracted image the slot's vbmeta.img covers directly (hashtree: vendor, odm, *_dlkm; hash:
+    init_boot, dtbo, vendor_boot …) against the digest vbmeta records. backup's sha256 is taken of the file after
+    reading, so data that 9008 read wrongly (seen on some USB 3 ports, #277) still makes a 'complete' backup:
+    this is where that is caught, before the build fails on it in an unrecognisable way. Images vbmeta does not
+    cover (chained boot / recovery, vbmeta itself) are not checked here."""
+    path = os.path.join(out, 'vbmeta.img')
+    if not os.path.exists(path):
+        print('  ⚠ 备份里没有当前槽的 vbmeta，取出的镜像没法核对')
+        return []
+    try:
+        vb = avb.find_vbmeta(open(path, 'rb').read())
+        if not vb:
+            raise ValueError('没有 AVB0')
+        descs = avb.descriptor_list(vb)
+    except ValueError as e:
+        raise SourceError(f'备份里的 vbmeta 读不懂（{e}）：备份可能读坏了（#277）。'
+                          '把平板换到电脑上直连主板的 USB 2.0 口，重新 backup 后再 pull')
+    checked, bad = [], []
+    for tag, name, raw in descs:
+        img = os.path.join(out, f'{name}.img')
+        if tag not in (1, 2) or not name or not os.path.exists(img):
+            continue
+        try:
+            if tag == 1:
+                d = avb.hashtree_fields(raw)
+                ok = avb.hashtree_root(img, d) == d['root']
+            else:
+                d = avb.hash_fields(raw)
+                ok = avb.hash_digest(img, d) == d['digest']
+        except ValueError as e:
+            raise SourceError(f'核对 {name} 时出错：{e}')
+        (checked if ok else bad).append(name)
+    if bad:
+        raise SourceError(f'备份里的 {"、".join(bad)} 和 vbmeta 记录的校验值对不上：9008 读的时候数据读坏了'
+                          '（常见于 USB 3 口、扩展坞、延长线，#277）。备份里其他文件也不可信：把平板换到电脑上'
+                          '直连主板的 USB 2.0 口，重新 backup（会建新的备份目录），再 pull')
+    print(f'  按 vbmeta 核对：{"、".join(checked) or "（没有可核对的镜像）"} ✓')
+    return checked
+
+
 def from_backup(bdir, st, force=False):
     slot = st.get('slot')
     if not slot:
@@ -201,6 +242,7 @@ def from_backup(bdir, st, force=False):
             shutil.copyfile(src, os.path.join(out, f'{base}.img'))
     print('  拆 super …', flush=True)
     parts = extract_super(os.path.join(bdir, 'super.bin'), slot, out)
+    verify_with_vbmeta(out)
     info = finish(out, {'source': 'device', 'backup': bdir, 'device': st.get('device', {}), 'slot': slot,
                         'partitions': parts})
     return out, info

@@ -245,6 +245,80 @@ def descriptor_blobs(vb, tags=(1, 2)):
     return sorted(out)
 
 
+HASHTREE = struct.Struct('>LQQQLLLQQ32sLLLL')     # AVB hashtree descriptor body before its 60 reserved bytes
+HASH = struct.Struct('>Q32sLLLL')                   # AVB hash descriptor body before its 60 reserved bytes
+
+
+def hashtree_fields(raw):
+    """Partition name, image size, block sizes, algorithm, salt and root digest of a raw hashtree descriptor
+    (as descriptor_list returns it). ValueError if malformed."""
+    if len(raw) < 16 + HASHTREE.size + 60:
+        raise ValueError('hashtree 描述符不完整')
+    (_, size, _, _, dbs, hbs, _, _, _, alg, nlen, slen, rlen, _) = HASHTREE.unpack_from(raw, 16)
+    p = 16 + HASHTREE.size + 60
+    if p + nlen + slen + rlen > len(raw):
+        raise ValueError('hashtree 描述符损坏')
+    return {'name': raw[p:p + nlen].decode(errors='replace'), 'image_size': size, 'data_block': dbs,
+            'hash_block': hbs, 'alg': alg.split(b'\0')[0].decode(errors='replace'),
+            'salt': raw[p + nlen:p + nlen + slen], 'root': raw[p + nlen + slen:p + nlen + slen + rlen]}
+
+
+def hashtree_root(path, d):
+    """dm-verity root digest of the first d['image_size'] bytes of a file, computed the way avbtool does (sha256:
+    no digest padding; every level padded with zeros to whole hash blocks; the root hashes the last one-block level).
+    ValueError for parameters this does not handle or a file shorter than the descriptor says."""
+    size, dbs, hbs, salt = d['image_size'], d['data_block'], d['hash_block'], d['salt']
+    if d['alg'] != 'sha256' or dbs < 512 or hbs < 512 or size <= 0 or size % dbs:
+        raise ValueError(f'hashtree 描述符的参数不认识（{d["alg"]}，块 {dbs}/{hbs}，大小 {size}）')
+
+    def h(b):
+        x = hashlib.sha256(salt)
+        x.update(b)
+        return x.digest()
+    level = bytearray()
+    with open(path, 'rb') as f:
+        for _ in range(size // dbs):
+            b = f.read(dbs)
+            if len(b) != dbs:
+                raise ValueError('读到的分区比 hashtree 描述符记录的短')
+            level += h(b)
+    while True:
+        level += b'\0' * (-len(level) % hbs)
+        if len(level) == hbs:
+            return h(bytes(level))
+        level = bytearray(b''.join(h(level[i:i + hbs]) for i in range(0, len(level), hbs)))
+
+
+def hash_fields(raw):
+    """Partition name, image size, algorithm, salt and digest of a raw hash descriptor. ValueError if malformed."""
+    if len(raw) < 16 + HASH.size + 60:
+        raise ValueError('hash 描述符不完整')
+    size, alg, nlen, slen, dlen, _ = HASH.unpack_from(raw, 16)
+    p = 16 + HASH.size + 60
+    if p + nlen + slen + dlen > len(raw):
+        raise ValueError('hash 描述符损坏')
+    return {'name': raw[p:p + nlen].decode(errors='replace'), 'image_size': size,
+            'alg': alg.split(b'\0')[0].decode(errors='replace'),
+            'salt': raw[p + nlen:p + nlen + slen], 'digest': raw[p + nlen + slen:p + nlen + slen + dlen]}
+
+
+def hash_digest(path, d):
+    """sha256(salt + first d['image_size'] bytes of the file), as avbtool's hash descriptor records it.
+    ValueError for another algorithm or a file shorter than the descriptor says."""
+    if d['alg'] != 'sha256':
+        raise ValueError(f'hash 描述符的算法不认识（{d["alg"]}）')
+    x = hashlib.sha256(d['salt'])
+    left = d['image_size']
+    with open(path, 'rb') as f:
+        while left:
+            b = f.read(min(left, 1 << 22))
+            if not b:
+                raise ValueError('文件比 hash 描述符记录的短')
+            x.update(b)
+            left -= len(b)
+    return x.digest()
+
+
 def descriptor_list(vb):
     """Every descriptor of a vbmeta blob in order: [(tag, partition name or None, raw bytes)]. ValueError if
     malformed. Names are read for hashtree (1), hash (2) and chain partition (4) descriptors."""
