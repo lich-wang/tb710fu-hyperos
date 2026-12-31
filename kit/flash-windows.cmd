@@ -19,6 +19,7 @@ if not defined URL if exist "%PY%" goto run
 if not defined URL goto nourl
 if not exist "%PY%" goto fetch
 if not exist "%RT%\bin\aria2c.exe" goto fetch
+if not exist "%RT%\bin\7zr.exe" goto fetch
 findstr /c:"%SHA%" "%STAMP%" >nul 2>&1 || goto fetch
 goto run
 

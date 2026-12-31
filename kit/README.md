@@ -47,7 +47,7 @@ Windows 第一次进 9008 时会提示用 Zadig 把驱动换成 WinUSB（每台�
 
 | 依赖 | 来源 |
 |---|---|
-| 运行时：Python 3.12 + edl（bkerler/edl 1cda1a6，依赖按 [`toolchain/requirements-edl.txt`](toolchain/requirements-edl.txt) 的哈希安装）；aria2c（macOS 自己编译、带 libusb；Windows 用 aria2 官方原生版） | 本仓库 Release（CI 用 [`toolchain/runtime-build.py`](toolchain/runtime-build.py) 构建），启动脚本第一次运行时用 curl 下载 |
+| 运行时：Python 3.12 + edl（bkerler/edl 1cda1a6，依赖按 [`toolchain/requirements-edl.txt`](toolchain/requirements-edl.txt) 的哈希安装）；aria2c（macOS 自己编译、带 libusb；Windows 用 aria2 官方原生版，另带 7-Zip 官方独立版 7zr.exe 解联想 .7z 包） | 本仓库 Release（CI 用 [`toolchain/runtime-build.py`](toolchain/runtime-build.py) 构建），启动脚本第一次运行时用 curl 下载 |
 | 构建工具：e2fsprogs 1.47.4、erofs-utils 1.9.4、lz4 1.10.0、zstd 1.5.7 | 本仓库 Release：macOS 原生（[`toolchain/macos-build.sh`](toolchain/macos-build.sh)），Windows 为 Cygwin 编译（[`toolchain/cygwin-build.sh`](toolchain/cygwin-build.sh)，连同 Cygwin 运行库、Cygwin Python、openssl、p7zip，见 [`toolchain/cygwin-package.sh`](toolchain/cygwin-package.sh)）；源码地址和 sha256 见 [`toolchain/sources.txt`](toolchain/sources.txt) |
 | JRE（Temurin 21）、apktool 3.0.3、7-Zip（macOS）、Zadig 2.9（Windows） | 各自官方地址，固定版本和 sha256 见 [`deps.json`](deps.json)；完整包里已预先放好 |
 | adb（Platform-Tools 37.0.1）、zipalign / apksigner（Build-Tools 36） | Google 官方地址，备用腾讯云镜像（[`deps.json`](deps.json) 的 `mirrors`）；许可不允许转发，只在环境检查时下载 |

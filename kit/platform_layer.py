@@ -219,7 +219,9 @@ class WindowsPlatform(Platform):
 
     def prepare_env(self, env):
         ossl = os.path.join(self.rt, 'openssl')
-        env['PATH'] = os.pathsep.join([ossl, os.path.join(self.rt, 'platform-tools'), env.get('PATH', '')])
+        # bin: the runtime's aria2c.exe and 7zr.exe (restore-stock downloads and unpacks Lenovo's package; #271)
+        env['PATH'] = os.pathsep.join([ossl, os.path.join(self.rt, 'bin'), os.path.join(self.rt, 'platform-tools'),
+                                       env.get('PATH', '')])
         env.setdefault('OPENSSL_CONF', os.path.join(ossl, 'openssl.cnf'))     # avbtool signs with `openssl`
         env['TBKIT_RT'] = self.rt
 

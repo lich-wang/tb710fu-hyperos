@@ -83,7 +83,7 @@
     "windows-x64": [
       {
         "id": "runtime",
-        "what": "Python 3.12（python-build-standalone 20261020）+ edlclient 3.62（bkerler/edl 1cda1a6）及依赖 + aria2c 1.37.0（官方 Windows 版）",
+        "what": "Python 3.12（python-build-standalone 20261020）+ edlclient 3.62（bkerler/edl 1cda1a6）及依赖 + aria2c 1.37.0（官方 Windows 版）+ 7zr 26.04（7-Zip 官方独立版，解联想 .7z 包）",
         "source": "release",
         "asset": "runtime-windows-x64.zip",
         "target": "",

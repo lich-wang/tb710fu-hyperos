@@ -4,7 +4,8 @@
             this project verified (tools/tb/sources.py EDL_COMMIT) and its dependencies (requirements-edl.txt,
             installed with --require-hashes); edl's own loader collection is left out
   macOS:    bin/aria2c and lib/libusb-1.0.dylib from macos-build.sh (--extra <its runtime output>)
-  Windows:  bin/aria2c.exe, the official aria2 1.37.0 Windows build (native TLS; #120)
+  Windows:  bin/aria2c.exe, the official aria2 1.37.0 Windows build (native TLS; #120), and bin/7zr.exe, the
+            official standalone 7-Zip 26.04 for .7z archives (restore-stock unpacks Lenovo's package; #271)
 
 Usage: python3 runtime-build.py <macos-arm64|windows-x64> <output archive> [--extra DIR]
 Needs git (pip installs edl from its git commit, which also records the commit for `doctor`).
@@ -16,6 +17,9 @@ EDL = 'git+https://github.com/bkerler/edl@1cda1a616748d608667b2d13b73a28d3197ceb
 PBS = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261020/'
 ARIA2_WIN = ('https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip',
              '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288')
+# 7zr.exe reads .7z only (AES-encrypted ones included), which is all restore-stock needs; same bytes as 7-zip.org/a/7zr.exe
+SEVENZR_WIN = ('https://github.com/ip7z/7zip/releases/download/26.04/7zr.exe',
+               '256feca8e274e5da655e2a284fabafd9f554365eb164862089dacd4e8276d282')
 PYTHON = {
     'macos-arm64': ('cpython-3.12.15%2B20261020-aarch64-apple-darwin-install_only.tar.gz',
                     '921fc822416bbad146b026d2051dbfe08338ce4144ced64c56afd899a4351752'),
@@ -68,6 +72,7 @@ def main():
                 with zf.open(member) as src, open(os.path.join(out, 'bin', target), 'wb') as dst:
                     shutil.copyfileobj(src, dst)
         os.remove(z)
+        fetch(*SEVENZR_WIN, os.path.join(out, 'bin', '7zr.exe'))
     if a.platform == 'macos-arm64':
         if not a.extra:
             raise SystemExit('--extra <macos-build.sh runtime output> is required on macOS')

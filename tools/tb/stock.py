@@ -84,9 +84,12 @@ def extract(archive, pw=None):
     out = os.path.join(stock_dir(), 'image')
     if os.path.isdir(out) and verify_files(out, quiet=True):
         return out
-    exe = shutil.which('7zz') or shutil.which('7z')
+    # 7zz: 7-Zip (macOS kit, Linux); 7z: p7zip / 7-Zip; 7zr: standalone 7-Zip, .7z only (Windows kit, #271)
+    exe = shutil.which('7zz') or shutil.which('7z') or shutil.which('7zr')
     if not exe:
-        raise SourceError('需要 7-Zip（7zz 或 7z）')
+        raise SourceError('需要 7-Zip（7zz、7z 或 7zr）：装好 7-Zip 再试；或者自己用 7-Zip 把线刷包里的 '
+                          f'{TABLE["archive"]["inner_dir"]} 解压到 {os.path.join(stock_dir(), "image")}，'
+                          '再运行（不带 --package），工具会逐个核对后直接用')
     pw = pw or password()
     tmp = tempfile.mkdtemp(prefix='extract-', dir=_mk(stock_dir()))
     inner = TABLE['archive']['inner_dir']
