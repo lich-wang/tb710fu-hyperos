@@ -81,11 +81,12 @@ def ours(path):
     return sorted({m.decode() for m in OURS.findall(cil)})
 
 
-def extract_super(super_path, slot, out):
+def extract_super(super_path, slot, out, verify=None):
     """Copy the slot's logical partitions out of a raw super image -> {base name: info}.
 
     vendor goes first: when it is not Lenovo stock nothing else is extracted and its image is removed again
-    (the rest would only be gigabytes of unusable files).
+    (the rest would only be gigabytes of unusable files). verify(base) runs on each copied image before it is
+    inspected, so a backup that was read wrongly is reported as that rather than as unreadable contents.
     """
     with open(super_path, 'rb') as f:
         # The slot's own liblp metadata copy: after an OTA to _b, metadata slot 0 may describe only the _a
@@ -113,6 +114,8 @@ def extract_super(super_path, slot, out):
                             raise SourceError(f'super 镜像被截断（{base}）')
                         o.write(b)
                         left -= len(b)
+            if verify:
+                verify(base)
             with open(path, 'rb') as o:
                 fs, label = layout.fs_type(o.read(4096))
             res[base] = {'fs': fs, 'props': scan_props(path)}
@@ -191,16 +194,25 @@ REREAD = ('可能是 9008 读的时候数据读坏了（常见于 USB 3 口、�
           '别的 ROM）：这时重新备份没用，改用 pull --package <联想国行官方包>')
 
 
-def verify_with_vbmeta(out):
+_WARNED = set()
+
+
+def _warn_once(out, text):
+    if (out, text) not in _WARNED:
+        _WARNED.add((out, text))
+        print(text)
+
+
+def verify_with_vbmeta(out, names=None):
     """Check every extracted image the slot's vbmeta.img covers directly (hashtree: vendor, odm, *_dlkm; hash:
     init_boot, dtbo, vendor_boot …) against the digest vbmeta records. backup's sha256 is taken of the file after
     reading, so data that 9008 read wrongly (seen on some USB 3 ports, #277) still makes a 'complete' backup:
     this is where that is caught, before the build fails on it in an unrecognisable way. Images vbmeta does not
     cover (chained boot / recovery, vbmeta itself) are not checked; nothing is checked when vbmeta has
-    verification disabled (an unlocked tablet: the images need not match it)."""
+    verification disabled (an unlocked tablet: the images need not match it). names: only these images."""
     path = os.path.join(out, 'vbmeta.img')
     if not os.path.exists(path):
-        print('  ⚠ 备份里没有当前槽的 vbmeta，取出的镜像没法核对')
+        _warn_once(out, '  ⚠ 备份里没有当前槽的 vbmeta，取出的镜像没法核对')
         return []
     try:
         vb = avb.find_vbmeta(open(path, 'rb').read())
@@ -211,12 +223,12 @@ def verify_with_vbmeta(out):
     except ValueError as e:
         raise SourceError(f'备份里的 vbmeta 读不懂（{e}）：{REREAD}')
     if flags & 2:
-        print('  ⚠ 平板的 vbmeta 关了验证（VERIFICATION_DISABLED），取出的镜像不按它核对')
+        _warn_once(out, '  ⚠ 平板的 vbmeta 关了验证（VERIFICATION_DISABLED），取出的镜像不按它核对')
         return []
     checked, bad = [], []
     for tag, name, raw in descs:
         img = os.path.join(out, f'{name}.img')
-        if tag not in (1, 2) or not name or not os.path.exists(img):
+        if tag not in (1, 2) or not name or not os.path.exists(img) or (names is not None and name not in names):
             continue
         try:
             if tag == 1:
@@ -234,7 +246,8 @@ def verify_with_vbmeta(out):
         (checked if ok else bad).append(name)
     if bad:
         raise SourceError(f'备份里的 {"、".join(bad)} 和 vbmeta 记录的校验值对不上。{REREAD}')
-    print(f'  按 vbmeta 核对：{"、".join(checked) or "（没有可核对的镜像）"} ✓')
+    if checked:
+        print(f'  按 vbmeta 核对：{"、".join(checked)} ✓')
     return checked
 
 
@@ -251,9 +264,13 @@ def from_backup(bdir, st, force=False):
             src = os.path.join(bdir, f'{base}.bin')
         if os.path.exists(src):
             shutil.copyfile(src, os.path.join(out, f'{base}.img'))
+    verify_with_vbmeta(out, BOOT_CHAIN)
     print('  拆 super …', flush=True)
-    parts = extract_super(os.path.join(bdir, 'super.bin'), slot, out)
-    verify_with_vbmeta(out)
+    try:
+        parts = extract_super(os.path.join(bdir, 'super.bin'), slot, out,
+                              verify=lambda base: verify_with_vbmeta(out, (base,)))
+    except ValueError as e:     # super's LP metadata did not parse
+        raise SourceError(f'备份里的 super 读不懂（{e}）：{REREAD}')
     info = finish(out, {'source': 'device', 'backup': bdir, 'device': st.get('device', {}), 'slot': slot,
                         'partitions': parts})
     return out, info
