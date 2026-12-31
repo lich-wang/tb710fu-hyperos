@@ -3,7 +3,7 @@ to know about it (slot, rollback indexes, super layout, firmware). Produces the 
 
 Read only. See tools/tb710fu.py check.
 """
-import json, os, re, shutil, subprocess, tempfile, time, zipfile
+import getpass, json, os, re, shutil, subprocess, tempfile, time, zipfile
 
 from . import abl as abl_mod, avb, layout
 from .sources import WORK, SourceError, sevenzip, sha256
@@ -346,14 +346,57 @@ def collect(path):
         exe = sevenzip()
         if not exe:
             raise SourceError(f'{path}: 需要 7-Zip（7zz、7z 或 7zr）才能读 .7z（或者先解压，再传文件夹）')
-        lst = subprocess.run([exe, 'l', '-slt', '-ba', path], capture_output=True, text=True).stdout
-        want = [l[7:] for l in lst.splitlines() if l.startswith('Path = ') and _wanted(l[7:])]
+        # -p with no password: an archive with encrypted headers fails here instead of waiting on a hidden prompt
+        p = subprocess.run([exe, 'l', '-slt', '-ba', '-p', path], capture_output=True, text=True, errors='replace')
+        if p.returncode:
+            raise SourceError(f'{path}: 7-Zip 读不了文件列表（文件名也加密了？那就先自己解压，再传文件夹）：'
+                              f'{(p.stdout + p.stderr).strip()[-200:]}')
+        entries, cur = [], {}
+        for l in p.stdout.splitlines() + ['']:
+            if not l.strip():
+                if cur.get('Path'):
+                    entries.append(cur)
+                cur = {}
+            elif ' = ' in l:
+                k, v = l.split(' = ', 1)
+                cur[k] = v
+        want, total, encrypted = [], 0, False
+        for e in entries:
+            if not _wanted(e['Path']):
+                continue
+            size = int(e.get('Size') or 0)
+            if size > MAX_ENTRY or total + size > MAX_TOTAL:       # same limits as the zip branch
+                raise SourceError(f'{path}: {e["Path"]} 解压后 {size} 字节，不像 abl / vbmeta，拒绝读取')
+            total += size
+            want.append(e['Path'])
+            encrypted = encrypted or e.get('Encrypted') == '+'
         if not want:
             return {}
+        pw = []
+        if encrypted:       # asked here (7-Zip's own prompt would be hidden behind the captured output)
+            try:
+                got = os.environ.get('TB_STOCK_PASSWORD') or getpass.getpass(f'{os.path.basename(path)} 有解压密码，请输入（不显示）：')
+            except EOFError:
+                got = ''
+            if not got:
+                raise SourceError('没有输入解压密码')
+            pw = [f'-p{got}']
         with tempfile.TemporaryDirectory() as t:
             print(f'  从 7z 解出 {len(want)} 个文件（固实压缩包可能要等几分钟）…', flush=True)
-            subprocess.run([exe, 'x', '-y', f'-o{t}', path] + want, check=True, stdout=subprocess.DEVNULL)
-            return {n: open(os.path.join(t, n), 'rb').read() for n in want if os.path.exists(os.path.join(t, n))}
+            r = subprocess.run([exe, 'x', '-y', f'-o{t}'] + (pw or ['-p']) + [path] + want, capture_output=True, text=True,
+                               errors='replace')
+            if r.returncode:
+                if 'Wrong password' in r.stdout + r.stderr:
+                    raise SourceError(f'{path}: 解压密码不对')
+                raise SourceError(f'{path}: 解压失败：{(r.stdout + r.stderr).strip()[-200:]}')
+            out = {}
+            for n in want:
+                f = os.path.join(t, n)
+                if os.path.exists(f):
+                    if os.path.getsize(f) > MAX_ENTRY:
+                        raise SourceError(f'{path}: {n} 实际解压超过 {MAX_ENTRY} 字节，拒绝读取')
+                    out[n] = open(f, 'rb').read()
+            return out
     return {os.path.basename(path): open(path, 'rb').read()}
 
 
