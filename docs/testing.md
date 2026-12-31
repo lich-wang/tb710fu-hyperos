@@ -130,6 +130,8 @@ python3 tools/tb710fu.py flash --stage adopt --dry-run   # 核对：279 abl、�
 python3 tools/tb710fu.py flash --stage adopt             # 确认词 setup-done、adopt；只在这台电脑上补一份“两阶段刷完”的记录
 ```
 
+第一阶段其实写完了、平板也能开机，但写记录前断开了（例如读回时 USB 掉线，#270），第二阶段同样会拒绝：同样先认领，再用同一个刷机包 `upgrade`，效果和第二阶段一样，不用重刷。
+
 认领要读出整个 system 分区（约 1 GB）重算哈希，比别的检查慢一两分钟。核对不过（不是本项目这条链刷的、版本不在验证列表里、装了 ArmadaOS Freedom）就拒绝，那样只能清数据重刷。
 
 - 每一步都有自己的检查，不通过就停下并说明原因；按提示处理，不要改代码绕过。

@@ -649,6 +649,15 @@ def run(src, pkg, stage, backup_dir=None, dry_run=False, assume_yes=False, varia
     pkg_id = file_sha256(os.path.join(pkg, 'manifest.json'))
     if stage == 'after-setup':
         # only after a complete stage first of this very package on this tablet
+        if rec.get('stage') in ('after-setup', 'upgrade'):
+            raise SourceError('这台电脑上已经有这台平板两阶段刷完的记录：换新刷机包用 flash --stage upgrade（工具包菜单 5），不用再做第二阶段')
+        if not rec.get('stage'):
+            # e.g. a first run that wrote everything but was cut short before its record (#270)
+            raise SourceError('这台电脑上没有这台平板第一阶段完整写完的记录（它全部写完、读回一致才会留；中途断开、换了电脑或工作区都会没有）。'
+                              '平板已经能开机进澎湃、过了开机向导的话，不用重刷：先 flash --stage adopt 只读认领'
+                              '（工具包菜单 c，补一份记录），再重新进 9008，用同一个刷机包 flash --stage upgrade'
+                              '（菜单 5，写带查找设备的 super 和 vbmeta_system，数据保留）——效果和第二阶段一样。'
+                              '认领核对不过，就只能 flash --stage first 重刷（清数据）')
         if rec.get('stage') != 'first' or rec.get('package') != pkg_id:
             raise SourceError('这台电脑上没有这个刷机包第一阶段完整写完的记录：先做 flash --stage first（它全部成功才会留记录）')
         cur = src.read_range(f'vbmeta_system{slot}', 0, m['files']['vbmeta_system_nofind.img']['bytes'])
