@@ -25,7 +25,7 @@ import xml.etree.ElementTree as ET
 from . import layout
 from . import avb, backup as backup_mod, check
 from .flash import UNIQUE, confirm, file_sha256, forget_record, overlaps, raw_vbmeta, short_serial, write_verified
-from .sources import WORK, SourceError, aria2_cmd
+from .sources import WORK, SourceError, aria2_cmd, sevenzip
 
 TABLE = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stock_495.json')))
 SS = layout.SECTOR
@@ -84,8 +84,7 @@ def extract(archive, pw=None):
     out = os.path.join(stock_dir(), 'image')
     if os.path.isdir(out) and verify_files(out, quiet=True):
         return out
-    # 7zz: 7-Zip (macOS kit, Linux); 7z: p7zip / 7-Zip; 7zr: standalone 7-Zip, .7z only (Windows kit, #271)
-    exe = shutil.which('7zz') or shutil.which('7z') or shutil.which('7zr')
+    exe = sevenzip()
     if not exe:
         raise SourceError('需要 7-Zip（7zz、7z 或 7zr）：装好 7-Zip 再试；或者自己用 7-Zip 把线刷包里的 '
                           f'{TABLE["archive"]["inner_dir"]} 解压到 {os.path.join(stock_dir(), "image")}，'

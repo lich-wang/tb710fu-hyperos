@@ -20,6 +20,8 @@ ARIA2_WIN = ('https://github.com/aria2/aria2/releases/download/release-1.37.0/ar
 # 7zr.exe reads .7z only (AES-encrypted ones included), which is all restore-stock needs; same bytes as 7-zip.org/a/7zr.exe
 SEVENZR_WIN = ('https://github.com/ip7z/7zip/releases/download/26.04/7zr.exe',
                '256feca8e274e5da655e2a284fabafd9f554365eb164862089dacd4e8276d282')
+SEVENZR_LICENSE = ('https://raw.githubusercontent.com/ip7z/7zip/26.04/DOC/License.txt',
+                   'dac8389b6bc39339537bc351772106afe7951cb242cdf03e855b67c3a683deb1')
 PYTHON = {
     'macos-arm64': ('cpython-3.12.15%2B20261020-aarch64-apple-darwin-install_only.tar.gz',
                     '921fc822416bbad146b026d2051dbfe08338ce4144ced64c56afd899a4351752'),
@@ -73,6 +75,7 @@ def main():
                     shutil.copyfileobj(src, dst)
         os.remove(z)
         fetch(*SEVENZR_WIN, os.path.join(out, 'bin', '7zr.exe'))
+        fetch(*SEVENZR_LICENSE, os.path.join(out, 'bin', '7ZIP-LICENSE.txt'))
     if a.platform == 'macos-arm64':
         if not a.extra:
             raise SystemExit('--extra <macos-build.sh runtime output> is required on macOS')

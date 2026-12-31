@@ -108,10 +108,10 @@ def check_computer(r):
         r.ok('lz4')
     else:
         r.fail('没有 lz4', install_hint('lz4', 'lz4'))
-    if which_any('7zz', '7z'):
+    if sources.sevenzip():
         r.ok('7-Zip（读联想 .7z 包）')
     else:
-        r.note('没有 7zz / 7z：只有要读 .7z 包（pull --package、取 9008 加载器）时才需要', install_hint('sevenzip', '7zip'))
+        r.note('没有 7-Zip（7zz / 7z / 7zr）：只有要读 .7z 包（pull --package、取 9008 加载器）时才需要', install_hint('sevenzip', '7zip'))
     edl = sources.edl_bin()
     launch = sources.edl_command()
     code, out = run_out([*launch, '--help'])

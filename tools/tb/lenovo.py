@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from . import avb, layout, sparse
 from .backup import file_sha256
 from .check import FIRMWARE, LOGICAL
-from .sources import WORK, SourceError
+from .sources import WORK, SourceError, sevenzip
 
 BOOT_CHAIN = ('boot', 'init_boot', 'vendor_boot', 'dtbo', 'recovery', 'vbmeta', 'vbmeta_system')
 PROP = re.compile(rb'(ro\.[\w.]*(?:build\.fingerprint|build\.display\.id|build\.version\.incremental|'
@@ -219,9 +219,9 @@ class Package:
         elif low.endswith('.zip'):
             self.zip = zipfile.ZipFile(path)
         elif low.endswith('.7z'):
-            exe = shutil.which('7zz') or shutil.which('7z')
+            exe = sevenzip()
             if not exe:
-                raise SourceError('需要 7zz 或 7z 才能读 .7z（或者先解压，再传文件夹）')
+                raise SourceError('需要 7-Zip（7zz、7z 或 7zr）才能读 .7z（或者先解压，再传文件夹）')
             os.makedirs(WORK, exist_ok=True)
             self.tmp = tempfile.mkdtemp(prefix='lenovo-pkg-', dir=WORK)
             print(f'  解压 {path}（十几 GB，要等几分钟）…', flush=True)

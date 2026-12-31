@@ -30,6 +30,12 @@ class SourceError(Exception):
 _ARIA2 = {}
 
 
+def sevenzip():
+    """A 7-Zip that reads .7z, or None: 7zz (7-Zip, macOS kit), 7z (p7zip / 7-Zip) or 7zr (standalone 7-Zip,
+    .7z only: the Windows kit's runtime\\bin; #271)."""
+    return shutil.which('7zz') or shutil.which('7z') or shutil.which('7zr')
+
+
 def aria2_cmd():
     """aria2c with the options every call needs, or None (also on Cygwin, where the kit's aria2c is a native Windows
     program that cannot use Cygwin paths). --async-dns=false makes a c-ares build use the system resolver: its own

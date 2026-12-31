@@ -6,7 +6,7 @@ Read only. See tools/tb710fu.py check.
 import json, os, re, shutil, subprocess, tempfile, time, zipfile
 
 from . import abl as abl_mod, avb, layout
-from .sources import WORK, SourceError, sha256
+from .sources import WORK, SourceError, sevenzip, sha256
 
 SCHEMA = 1
 
@@ -343,9 +343,9 @@ def collect(path):
                 out[i.filename] = data
         return out
     if low.endswith('.7z'):
-        exe = shutil.which('7zz') or shutil.which('7z')
+        exe = sevenzip()
         if not exe:
-            raise SourceError(f'{path}: 需要 7zz 或 7z 才能读 .7z（或者先解压，再传文件夹）')
+            raise SourceError(f'{path}: 需要 7-Zip（7zz、7z 或 7zr）才能读 .7z（或者先解压，再传文件夹）')
         lst = subprocess.run([exe, 'l', '-slt', '-ba', path], capture_output=True, text=True).stdout
         want = [l[7:] for l in lst.splitlines() if l.startswith('Path = ') and _wanted(l[7:])]
         if not want:
