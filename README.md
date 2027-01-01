@@ -73,7 +73,7 @@
 | 原装键盘放大窗口键 | keylayout 把 HID `0x0c0394` 映射为 `FULLSCREEN`（`KEYCODE_FULLSCREEN` = 325）；`miui-services.jar` 的 `KeyboardCombinationManagerStubImpl.interceptKey` 让单键直接触发原生 `launch_app_full_window`（与 Meta+上方向键同一条），把自由窗口/分屏放大回全屏。已真机验证实体键 `keyCode:325`（deviceId 9）→ `shortcut:0+325 ... result:true`，ADB 注入也通过 | #188 |
 | 原装键盘 AI 键 | keylayout 把 HID `0x0c0398` 映射为 `MI_AI`（`KEYCODE_MI_AI` = 690），并打开 `input_shortcut_support_ai_key`；小米原生 `MiAiKeyRule` 处理：单击默认小爱记忆，长按默认语音笔记。真机验证实体键 `keyCode:690`，用户确认正常；首次使用需在平板上完成引导/授权 | #194 |
 | 我的设备 / 关于本机 | 机型名用联想原厂的“联想小新平板Pro GT”；处理器、电池、摄像头、屏幕尺寸、分辨率由 HTMLViewer 直接回答联想的规格（中 / 英），不再去小米服务器查小米平板 8 的。升级上来的平板，旧缓存最多 8 小时后换成联想的 | #192 |
-| 可选精简、Edge 替换浏览器（默认不做） | 工具包菜单 `s` / `framework --debloat`：按组删小爱、统计上报与系统广告、儿童空间与家人守护、第三方推广应用、小米商城等（搜狗、百度输入法保留）；`--edge-apk` 用自己导出的 Edge 安装包（核对微软签名）替换小米浏览器。升级时第一次开机装好的应用会留下，要自己卸载；详见 `docs/porting.md`「可选精简」 | #263 |
+| 可选精简、Chrome / Edge 替换浏览器（默认不做） | 工具包菜单 `s` / `framework --debloat`：按组删小爱、统计上报与系统广告、儿童空间与家人守护、第三方推广应用、小米商城等（搜狗、百度输入法保留）；`--edge-apk` 或 `--chrome-apk` 使用用户提供的完整安装包，核对签名后替换小米浏览器。Chrome 支持完整 APK / 平铺分包 APKS，分包预装待真机验证。升级后旧浏览器可能留下；详见 `docs/porting.md`「可选精简」 | #263、#287 |
 
 ### 刷机工具：已完成
 

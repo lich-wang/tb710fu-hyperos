@@ -148,7 +148,8 @@ def cmd_vendor(a):
 def cmd_framework(a):
     try:
         out, res = framework.build(a.xiaomi, keep_finddevice=not a.no_finddevice, debug=a.debug, face_apk=a.face_apk,
-                                   with_face=not a.no_face, trim=debloat.parse(a.debloat), edge_apk=a.edge_apk)
+                                   with_face=not a.no_face, trim=debloat.parse(a.debloat), edge_apk=a.edge_apk,
+                                   chrome_apk=a.chrome_apk)
     except sources.SourceError as e:
         sys.exit(f'\n{e}')
     return 0 if framework.report(out, res) else 1
@@ -265,7 +266,9 @@ def main():
                         '如 --debloat=default,+games 或 --debloat=-xiaoai（带 - 时要用等号）。组：' + '、'.join(
                             n + ('（默认）' if n in debloat.DEFAULT else '') for n in debloat.NAMES)
                         + '；每组删什么见 docs/porting.md「可选精简」')
-    f.add_argument('--edge-apk', help='用这个 Microsoft Edge APK（com.microsoft.emmx，arm64，微软签名）替换小米浏览器')
+    browsers = f.add_mutually_exclusive_group()
+    browsers.add_argument('--edge-apk', help='用这个 Microsoft Edge APK（com.microsoft.emmx，arm64，微软签名）替换小米浏览器')
+    browsers.add_argument('--chrome-apk', help='用完整 Chrome APK 或平铺分包 APKS（com.android.chrome，仅 arm64，固定签名）替换小米浏览器')
     c = sub.add_parser('bootchain', help='启动链 + 各分区 verity，按设备回滚索引用测试密钥签名')
     c.add_argument('--lenovo', help='pull 的输出目录（默认最新）')
     c.add_argument('--vendor-dir', help='vendor 的输出目录（默认最新）')

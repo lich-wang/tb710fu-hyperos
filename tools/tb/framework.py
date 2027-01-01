@@ -519,7 +519,12 @@ def product_prop(lines, miext, keep_finddevice, debug):
     return out
 
 
-def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, with_face=True, trim=(), edge_apk=None):
+def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, with_face=True, trim=(), edge_apk=None,
+          chrome_apk=None):
+    if edge_apk and chrome_apk:
+        raise SourceError('--edge-apk 和 --chrome-apk 只能选一个')
+    if chrome_apk:
+        debloat.check_chrome(chrome_apk)  # fail before extracting or rebuilding any images
     if not xiaomi_dir:
         # finished imports only: glob skips the hidden temporary folders of an import in progress
         c = sorted(glob.glob(os.path.join(WORK, 'xiaomi', '*', 'xiaomi.json')), key=os.path.getmtime)
@@ -926,7 +931,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         raise SourceError('product 里没有 app/Updater/Updater.apk：这个小米版本没核对过，系统更新的位置变了')
     rmtree(upd)
     changes['product'].append('去掉 app/Updater（系统自带更新：会下载小米平板 8 的整包，#49）')
-    # Optional trimming (framework --debloat) and Edge in place of the Xiaomi browser (--edge-apk); off by default.
+    # Optional trimming and a replacement browser; both are off by default.
     trimmed = debloat.apply(P, trim, rmtree) if trim else {}
     for g, r in trimmed.items():
         if r['removed']:
@@ -938,6 +943,11 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         changes['product'].append(f'{debloat.EDGE_DIR}：Microsoft Edge {edge["version"]}（签名 {edge["signer_sha256"][:16]}…，'
                                   f'第一次开机装成普通应用，可卸载、可在应用商店更新）'
                                   + ('；去掉小米浏览器 ' + debloat.BROWSER_DIR if edge['browser_removed'] else ''))
+    chrome = debloat.add_chrome(P, meta, chrome_apk, rmtree) if chrome_apk else None
+    if chrome:
+        changes['product'].append(f'{chrome["directory"]}：Google Chrome {chrome["version"]}（签名 {chrome["signer_sha256"][:16]}…，'
+                                  f'第一次开机装成普通应用，可卸载）'
+                                  + ('；去掉小米浏览器 ' + debloat.BROWSER_DIR if chrome['browser_removed'] else ''))
     if not keep_finddevice:
         shutil.rmtree(os.path.join(P.root, 'priv-app', 'MIUIFindDeviceCN'), ignore_errors=True)
         changes['product'].append('去掉 priv-app/MIUIFindDeviceCN（开机向导用）')
@@ -952,7 +962,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
 
     # images
     res = {'xiaomi': xiaomi_dir, 'version': info['version'], 'find_device': keep_finddevice, 'debug': debug,
-           'debloat': trimmed, 'edge': edge,
+           'debloat': trimmed, 'edge': edge, 'chrome': chrome,
            'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'penrate': pr, 'audiorotation': ar, 'stylusids': si, 'penhaptic': ph, 'keyboardled': led, 'devicespecs': ds,
            'aikeyzh': {'apk': aikeyzh.APK, 'target': aikeyzh.TARGET, 'strings': len(aikeyzh.LABELS),
                        'settings_apk': aikeyzh.SETTINGS_APK, 'settings_target': aikeyzh.SETTINGS_TARGET,

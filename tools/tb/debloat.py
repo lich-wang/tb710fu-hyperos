@@ -1,5 +1,5 @@
-"""Optional trimming of the Xiaomi OS preinstalls (framework --debloat), and an optional Edge in place of the
-Xiaomi browser (framework --edge-apk).
+"""Optional trimming of the Xiaomi OS preinstalls (framework --debloat), and optional browsers in place of the
+Xiaomi browser (framework --edge-apk / --chrome-apk).
 
 Nothing here changes the default build. Removing a folder only shrinks the image: the partitions are sized to their
 contents, so /data does not grow. What it saves is the first-boot installs of the data-app packages and the
@@ -13,7 +13,7 @@ import re
 import subprocess
 import zipfile
 
-from . import miuicamera
+from . import chrome, miuicamera
 from .backup import file_sha256
 from .sources import SourceError
 
@@ -159,3 +159,13 @@ def add_edge(P, meta, apk, rmtree):
     P.add(EDGE_DIR + '/MicrosoftEdge.apk', meta['product'][EDGE_META_FROM + '/MIUICalculator.apk'], 0o100644)
     return {'version': version, 'signer_sha256': digest, 'browser_removed': gone,
             'size': os.path.getsize(apk), 'sha256': file_sha256(apk)}
+
+
+def check_chrome(apk):
+    """Check the complete signed Chrome input before image extraction."""
+    return chrome.check(apk)
+
+
+def add_chrome(P, meta, apk, rmtree):
+    """Stage Chrome as a removable data-app, using MIUI split-* discovery for clusters."""
+    return chrome.add(P, meta, apk, rmtree)

@@ -647,7 +647,7 @@ BUILD_SPACE = 100 << 30   # lenovo 15 + import 11 + build 41 + package 21 GB mea
 BUILD_CMDS = ('pull', 'import', 'vendor', 'framework', 'bootchain', 'package')
 
 
-OPTIONS = os.path.join(WORK, 'build-options.json')   # menu s: optional trimming / Edge, used by every later build
+OPTIONS = os.path.join(WORK, 'build-options.json')   # menu s: optional trimming / browser, used by every later build
 
 
 def build_options():
@@ -661,16 +661,21 @@ def build_options():
 
 def framework_extra():
     o, extra = build_options(), []
+    if o.get('chrome_apk') and o.get('edge_apk'):
+        raise ValueError('构建选项同时设置了 Chrome 和 Edge：请在菜单 s 重新选择一个浏览器')
     if o.get('debloat'):
         extra.append('--debloat=' + o['debloat'])
-    if o.get('edge_apk'):
+    if o.get('chrome_apk'):
+        # stored relative to work/ when it is inside it: the folder moves with work/ to a newer kit
+        extra += ['--chrome-apk', os.path.join(WORK, o['chrome_apk'])]
+    elif o.get('edge_apk'):
         # stored relative to work/ when it is inside it: the folder moves with work/ to a newer kit
         extra += ['--edge-apk', os.path.join(WORK, o['edge_apk'])]
     return extra
 
 
 def edit_build_options():
-    """Menu s: which preinstall groups the framework step trims, and an Edge APK in place of the Xiaomi browser."""
+    """Menu s: which preinstall groups the framework step trims, and a replacement browser APK."""
     tools_dir = os.path.join(TOOL, 'tools')
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
@@ -689,34 +694,45 @@ def edit_build_options():
             print(f'✗ {e}')
             return
         o['debloat'] = spec
-    found = sorted(glob.glob(os.path.join(WORK, '*.apk')))
-    print(f'\nMicrosoft Edge 替换小米浏览器：现在 {o.get("edge_apk") or "不替换"}')
-    print('  微软没有安卓安装包的直接下载；可以在装了 Edge 的手机上导出（adb shell pm path com.microsoft.emmx，'
-          '再 adb pull 那个 base.apk），放进 work 文件夹。')
+    found = sorted(glob.glob(os.path.join(WORK, '*.apk')) + glob.glob(os.path.join(WORK, '*.apks')))
+    current = ('Chrome：' + str(o['chrome_apk']) if o.get('chrome_apk') else
+               'Edge：' + str(o['edge_apk']) if o.get('edge_apk') else '不替换')
+    print(f'\n替换小米浏览器：现在 {current}')
+    print('  Chrome：放入完整 APK，或包含 base 和全部依赖分包的平铺 .apks；只支持 arm64，不能单独使用导出的 base.apk。')
+    print('  Edge：放入一个完整的、带 arm64-v8a 库的单个 com.microsoft.emmx APK。')
     if found:
         print('  work 里的 APK：' + '、'.join(os.path.basename(x) for x in found))
-    line = input('输入 APK 的文件名或路径，n = 不替换，直接回车不改：').strip().strip('"')
+    line = input('输入 c = Chrome、e = Edge、n = 不替换，直接回车不改：').strip().strip('"').lower()
     if line == 'n':
+        o.pop('chrome_apk', None)
         o.pop('edge_apk', None)
     elif line:
-        path = os.path.abspath(line if os.path.isabs(line) else os.path.join(WORK, line))
+        if line not in ('c', 'e'):
+            print('✗ 请输入 c、e、n 或直接回车')
+            return
+        label, key = ('Chrome', 'chrome_apk') if line == 'c' else ('Edge', 'edge_apk')
+        path_line = input(f'{label} 安装包的文件名或路径：').strip().strip('"')
+        path = os.path.abspath(path_line if os.path.isabs(path_line) else os.path.join(WORK, path_line))
         if not os.path.isfile(path):
             print(f'✗ 没有这个文件：{path}')
             return
-        # package name, arm64 libraries and Microsoft's signature are checked by the framework step of the build
+        # package name, arm64 libraries and vendor signature are checked by the framework step of the build
         # (it runs with the build tools; Windows' native Python here has no apksigner on PATH)
-        print('✅ 已记下；构建的 framework 步骤会核对包名、arm64 库和微软签名，不对会停下')
+        print(f'✅ 已记下；构建的 framework 步骤会核对包名、arm64 库和 {label} 签名，不对会停下')
         try:
             rel = os.path.relpath(path, WORK)
         except ValueError:      # Windows: another drive than the kit
             rel = '..'
-        o['edge_apk'] = path if rel.startswith('..') else rel
+        o.pop('chrome_apk', None)
+        o.pop('edge_apk', None)
+        o[key] = path if rel.startswith('..') else rel
     if o != build_options() and load_progress():
         save_progress(0)        # the find and nofind framework must be built with the same options
         print('（选项变了：下次构建从头开始）')
     with open(OPTIONS, 'w', encoding='utf-8') as f:
         json.dump(o, f, ensure_ascii=False, indent=1)
-    print(f'\n✅ 已保存：精简 {o.get("debloat") or "不精简"}；浏览器 {"Edge" if o.get("edge_apk") else "小米浏览器"}')
+    browser = 'Chrome' if o.get('chrome_apk') else ('Edge' if o.get('edge_apk') else '小米浏览器')
+    print(f'\n✅ 已保存：精简 {o.get("debloat") or "不精简"}；浏览器 {browser}')
 
 
 def build_steps():
@@ -837,7 +853,7 @@ MENU = [
     ('u', '试一下 USB 连接（进 9008 只读一次分区表，然后让平板重启）', ['usb'], False, True),
     (None, '── 构建（不连平板；macOS 约 5 分钟，Windows 约 30 分钟）──', None, False, False),
     ('m', '构建刷机包：取联想组件 → 导入小米包 → vendor → framework → 启动链 → 打包', ['build'], False, False),
-    ('s', '构建选项：精简预装应用、用 Edge 替换小米浏览器（默认都不做）', ['options'], False, False),
+    ('s', '构建选项：精简预装应用、用 Chrome / Edge 替换小米浏览器（默认都不做）', ['options'], False, False),
     (None, '── 装着 Freedom（只换安卓系统，kShimC 和 Freedom 不动）──', None, False, False),
     ('2', '换安卓系统（带 / 不带查找设备按上次记录）', ['flash', '--stage', 'system'], True, True),
     ('3', '换安卓系统，不带查找设备（清过数据、要重走开机向导时）', ['flash', '--stage', 'system', '--variant', 'nofind'], True, True),
