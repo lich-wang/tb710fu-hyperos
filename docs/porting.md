@@ -159,7 +159,7 @@ AI 键（HID `0x0c0398`）在 keylayout 里映射为 `MI_AI`（`KEYCODE_MI_AI` =
     它要的 odm 库，`libc++.so` 按 ELF 动态段改名为 `libcxx.so` 一起装，联想 vendor 里没有这两个库）。文件从导入的小米底包里取、逐个核对 sha256；
     给它独立的 SELinux 域 `tb_displayfeature`（参照 yupei 策略里它自己的 `vendor_hal_displayfeature_xiaomi_default`，只保留联想 vendor 和平台都有的类型：
     vndbinder / hwbinder、显示属性和数据目录、SurfaceFlinger / system_server / 设置的调用；借联想显示 HAL 的域时打不开 `/dev/vndbinder`，服务一启动就退出。
-    平台类型按 vendor 的 `plat_sepolicy_vers.txt` 取版本，先在 `plat_pub_versioned.cil` 里核对存在；和 yupei 系统侧策略联编通过，neverallow 与不加时同为 84 处）和 7 个显示属性（`build.prop` 按键判断，已有不同的值时保留原值并在报告里列出）。
+    平台类型按 vendor 的 `plat_sepolicy_vers.txt` 取版本，先在 `plat_pub_versioned.cil` 里核对存在；和 yupei 系统侧策略联编通过，neverallow 与不加时同为 84 处）和 6 个显示属性（`build.prop` 按键判断，已有不同的值时保留原值并在报告里列出）。yupei 的 `debug.sf.set_idle_timer_ms=1100` 不加：它让 SurfaceFlinger / MI-SF 在最后一次触摸约 1 秒后降到最低渲染帧率（120 Hz 档下 40 帧），不管用户选了多少 Hz；联想原厂 vendor 没有空闲计时器（#282）。
     任何一项对不上都整体跳过 HAL，原因记进 `vendor.json`；`vendor.json` 记下所用小米底包的目录。
     framework 只在同一个已验证版本上给 `device_features/yupei.xml` 的 `fpsList` 加 144（90 总是去掉，见下面 #160）；`package` 发现 framework 加了 144、
     但 vendor 没装 HAL 或用的不是同一个小米底包时拒绝打包（否则设置里有 144 Hz、选了不生效）。
