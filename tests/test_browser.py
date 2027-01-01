@@ -11,7 +11,7 @@ from unittest.mock import patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from tb import chrome, debloat
+from tb import chrome, chromepreload, debloat
 from tb.framework import Stage, build
 from tb.sources import SourceError
 
@@ -228,6 +228,8 @@ class BrowserTests(unittest.TestCase):
 
     def test_find_nofind_comparison_covers_every_component(self):
         record = chrome.check(self.apks())
+        record['preinstall'] = {'strategy': chromepreload.STRATEGY,
+                                'source': '/product/' + record['directory'], 'target': '/data/app/'}
         reordered = deepcopy(record)
         reordered['files'].reverse()
         self.assertEqual(chrome.identity(record), chrome.identity(reordered))
@@ -239,6 +241,15 @@ class BrowserTests(unittest.TestCase):
         removed['files'].pop()
         self.assertNotEqual(chrome.identity(record), chrome.identity(removed))
         self.assertNotEqual(chrome.identity(record), chrome.identity(None))
+
+    def test_old_direct_product_preinstall_record_rejected(self):
+        record = chrome.check(self.apks())
+        with self.assertRaisesRegex(SourceError, '预装补丁'):
+            chrome.identity(record)
+        record['preinstall'] = {'strategy': chromepreload.STRATEGY,
+                                'source': '/product/data-app/Wrong', 'target': '/data/app/'}
+        with self.assertRaisesRegex(SourceError, '预装补丁'):
+            chrome.identity(record)
 
     def test_framework_mutual_exclusion_before_extraction(self):
         with self.assertRaisesRegex(SourceError, '只能选一个'):

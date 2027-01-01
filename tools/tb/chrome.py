@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from . import miuicamera
+from . import chromepreload, miuicamera
 from .backup import file_sha256
 from .sources import SourceError
 
@@ -230,6 +230,10 @@ def identity(record):
         return None
     if not record.get('files'):
         fail('框架记录缺少 Chrome 组件哈希，请用同一版本工具重建两份 framework 和 bootchain')
+    expected = {'strategy': chromepreload.STRATEGY, 'source': '/product/' + record['directory'],
+                'target': '/data/app/'}
+    if record.get('preinstall') != expected:
+        fail('框架记录缺少 Chrome 复制到 /data/app/ 的预装补丁，请重建两份 framework 和 bootchain')
     return (record['directory'], record['version_code'], record['signer_sha256'],
             sorted((p['name'], p['split'], p['size'], p['sha256']) for p in record['files']))
 
