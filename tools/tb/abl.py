@@ -5,6 +5,8 @@ Lenovo's stock ZUXOS ABLs (1.5.04.495, 1.5.04.519, 2.5.02.089 and the older one 
 with is Lenovo's own (the same evidence as the Y700 Gen 4 OEM ABL, which rejects test-key vbmeta while it holds
 such a copy). A test-key boot chain therefore also needs the ABL of CN ZUI 17.0.04.279, which holds only the test
 key. The "495 no-unlock supplement" writes exactly that ABL, and the reference tablet has run it for months.
+Stock ABLs not listed by hash are recognised by structure (structural(), #289): the same two keys, a LENOVO
+signature and the 279 ABL's anti-rollback metadata.
 
 The repository carries that abl.elf unchanged (firmware/lenovo-cn-279/abl.elf, see tools/THIRD_PARTY.md), so
 `tb710fu.py abl` with no argument uses it, and `package` takes it by itself when the ABL has not been resolved yet.
@@ -54,13 +56,40 @@ UNANALYSED = {
     'e915339d453cf4a4f755d81706cc1e10a2b474fab9bcb630dbb00500f280b143',
 }
 
+# Stock ABLs not in OEM_EFFECTIVE are recognised by their structure (#289), so a new Lenovo firmware does not have
+# to wait for its hash to be added here. Every analysed stock ABL above holds exactly these two AVB keys:
+# Lenovo's own (AVB key blob sha256 7b34b551…, sha1 below) and testkey_rsa4096.
+LENOVO_KEY_SHA1 = '8fcb864f11f53ed11284615fb67685522085d3a2'
+TESTKEY_SHA1 = '2597c218aae470a130f61162feaae70afd97f011'
+# sha256 of the MBN v7 common + OEM metadata of the pinned 279 ABL (avb.mbn_metadata): it carries the anti-rollback
+# version. The stock 495 / 519 ABLs have the same bytes (#96, #257), so an XBL that accepts them accepts the 279 one.
+PINNED_MBN_METADATA = '54453ee588544732040e0eb315634051ee546d6714becacca71c6361d0625464'
+
+
+def structural(res, data):
+    """Why a mixed ABL outside OEM_EFFECTIVE is (None) or is not (the reason) a stock Lenovo ABL by structure."""
+    keys = {k['sha1'] for k in res['keys']}
+    if keys != {LENOVO_KEY_SHA1, TESTKEY_SHA1}:
+        return ('里面的公钥不是已分析过的联想原厂 abl 那两把（联想 7B34B551… + testkey_rsa4096）：'
+                + '、'.join(k['name'] or k['sha1'][:16] + '…' for k in res['keys']))
+    if 'LENOVO' not in res['signer']:
+        return f'abl 镜像的签名证书不是 LENOVO（{"、".join(res["signer"]) or "读不到"}）'
+    md = avb.mbn_metadata(data.rstrip(b'\0'))
+    if md is None:
+        return '读不到 abl 哈希段的 MBN 元数据（防回滚版本）'
+    if sha256(md) != PINNED_MBN_METADATA:
+        return ('abl 哈希段的 MBN 元数据（含防回滚版本）和 CN 17.0.04.279 abl 不同：'
+                '不能确定平板的 XBL 会接受换上去的 279 abl')
+    return None
+
 
 def classify(data):
-    """check_abl() of avb plus the decision for the known Lenovo ABLs:
+    """check_abl() of avb plus the decision for the stock Lenovo ABLs:
 
     trusts_testkey True    only test keys (the 279 / 354 / 414 / ROW 059 ABLs, and the pinned one);
-    trusts_testkey False   with replace=True: a known stock 495 ABL that the pinned ABL replaces;
-    otherwise              what check_abl says (unknown mixed ABLs stay "cannot tell")."""
+    trusts_testkey False   with replace=True: a stock ABL that the pinned ABL replaces, known by hash (OEM_EFFECTIVE)
+                           or by structure (structural(): structural=True);
+    otherwise              what check_abl says, with the reason a mixed ABL is not recognised."""
     res = avb.check_abl(data)
     digest = sha256(data.rstrip(b'\0'))
     known = OEM_EFFECTIVE.get(digest)
@@ -68,6 +97,15 @@ def classify(data):
         effective = ('联想自己的密钥（推测：只按 sha256 认出，没做有效密钥分析；平板上联想密钥签的启动链是 green）'
                      if digest in UNANALYSED else '联想自己的密钥（测试密钥只是第二份副本）')
         res.update(trusts_testkey=False, replace=True, known=known, error=None, effective=effective)
+    elif res['trusts_testkey'] is None and res['keys'] and not res['error'].startswith('没在'):
+        why = structural(res, data)
+        if why is None:
+            res.update(trusts_testkey=False, replace=True, structural=True, error=None,
+                       known='联想官方原厂（没收录的版本，按结构认出）',
+                       effective='联想自己的密钥（推测：按结构认出——只有联想 7B34B551… 和测试公钥副本，签名证书 LENOVO，'
+                                 '防回滚元数据和 279 abl 相同，与已分析过的 495 / 519 / 2.5.x 一样；没做有效密钥分析）')
+        else:
+            res['error'] += f'（{why}）'
     return res
 
 
