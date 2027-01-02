@@ -351,8 +351,10 @@ DISPLAYFEATURE_PROPS = (
     'ro.vendor.display.default_fps=60',
     'ro.vendor.display.type=lcd',
     'ro.vendor.display.mode_change_optimize.enable=true',
-    'debug.sf.set_idle_timer_ms=1100',
 )
+# Not debug.sf.set_idle_timer_ms (yupei sets 1100): SurfaceFlinger and MI-SF then drop to the lowest render rate
+# (40 fps on the 120 Hz mode) about a second after the last touch, whatever refresh rate the user picked; the Lenovo
+# stock vendor has no idle timer (#282).
 
 # {v} is the vendor policy version (34.0 -> 34_0), checked against plat_pub_versioned.cil before use.
 # What yupei's policy allows its displayfeature domain, kept to the types the Lenovo vendor and the platform have:
