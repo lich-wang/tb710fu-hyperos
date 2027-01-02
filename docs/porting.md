@@ -438,11 +438,16 @@ base、chrome、on_demand、config.zh 四组件均自动安装到 `/data/app/`�
       联想 CamX 不发布这个 tag，`j.n()` 返回 -1，`j.m()` 回退到 2（旧版）；`m0.O()` 于是加入旧美颜项类型 `"1"`，
       而这个版本的 FragmentBeauty（`fragment/P.initView`）已不再处理 `"1"`，点「美颜」或人像里的美颜直接抛
       `RuntimeException: unknown beauty type`（真机 logcat 复现：`unknown beauty type = 1`）。
-      `framework` 对已验证的 6.6.000820.0 主 dex 打三处补丁（`tools/tb/miuicamera.py` 的 `patch_beauty_crash`）：
+      `framework` 对已验证的 6.6.000820.0 主 dex 打四处补丁（`tools/tb/miuicamera.py` 的 `patch_beauty_crash`）：
       ① `j.n()` 读不到 tag 时按现代版本 3 处理，`j.m()` 返回 3、`W1()` 为真，应用完整走现代美颜分支（项类型 `"2"`，
       滑杆参数进入 `updateBeauty`）；② `m0.r()` 的旧美颜项工厂返回类型 `"2"`，作为旧分支的兜底；
-      ③ `P.initView()` 遇到仍不支持的类型时跳过该项而不是抛异常。三类改动的 smali 都在 `classes.dex` / `classes3.dex`，
-      打包时都会换回。真机（OS4.0.14.0，2026-12-27）：拍照、人像里点美颜面板都正常打开，滑杆值会出现在
+      ③ `P.initView()` 遇到仍不支持的类型时跳过该项而不是抛异常；④ 循环结束后一页都没有时，补一页现代美颜页（`x4.r`，
+      项类型 `"2"` 用的那页）。④ 是为前摄（2027-01-02 真机复现）：拍照模式在前摄只加项类型 `"4"`（3D 美颜），它的页面要
+      小米 HAL 在 vendor tag 里给的美颜 JSON（日志 `JSON is NULL unsupported! scene is 4`），联想 CamX 没有，③ 把它跳过后
+      分页为空，`P.er()`、`P.getHeight()`（平板布局）等读当前页的地方抛 `IndexOutOfBoundsException`，前摄点美颜必崩。
+      只在分页为空时补，已有分页的模式不会多一页。四类改动的 smali 都在 `classes.dex` / `classes3.dex`，打包时都会换回。
+      真机（2027-01-02，adb 装更新版）：后摄切前摄点美颜出现「美颜」滑杆、拖动后 `updateBeauty` 里 `ss` 跟着变、拍照保存成功，
+      再切回后摄点美颜正常，全程无崩溃。真机（OS4.0.14.0，2026-12-27）：拍照、人像里点美颜面板都正常打开，滑杆值会出现在
       `updateBeauty` 日志（如 `ss: 85`），拍照成功。**限制**：小米自己的美颜算法在 vendor HAL 里，联想 HAL 不认
       `xiaomi.beauty.*` 等 vendor tag（日志仍有 `VTNF: xiaomi.beauty.beautyLevelApplied, Could not find tag`），
       用户实测成片**没有美颜效果**（2026-12-27）——补丁只修闪退和面板/参数链路，不提供美颜算法。后摄测光过激、

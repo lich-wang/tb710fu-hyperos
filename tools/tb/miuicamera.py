@@ -34,8 +34,8 @@ The app can capture full-sized JPEGs through its standard ShotStill path when bo
 The beauty-panel crash (#213) has the same origin: the Lenovo HAL publishes no Xiaomi beauty-version vendor tag,
 so the app falls back to the legacy beauty item type "1" that this version's FragmentBeauty no longer handles
 ("unknown beauty type"). patch_beauty_crash() makes the missing tag report the oldest modern beauty version (3),
-maps the legacy item factory to type "2" as a fallback, and makes the panel skip unsupported types instead of
-throwing. Also limited to the verified primary dex.
+maps the legacy item factory to type "2" as a fallback, makes the panel skip unsupported types instead of
+throwing, and gives a panel left without any page (the front camera's) the modern beauty page. Also limited to the verified primary dex.
 
 Only the dex files go through apktool (see build()); the APK is the original one entry by entry with the patched
 dex swapped in, zip-aligned and signed with the AOSP test key (tools/apksign/, see tools/THIRD_PARTY.md); its
@@ -263,7 +263,7 @@ def patch_beauty_crash(decoded):
     com.xiaomi.camera.supportedfeatures.beautyVersion. Lenovo CamX does not publish it, so j.m() falls back to 2
     (legacy) and m0.O() adds the old beauty item type "1", which this app version's FragmentBeauty
     (fragment/P.initView) no longer handles: RuntimeException "unknown beauty type". On Xiaomi hardware with the
-    tag the modern item type "2" is added instead and the same panel handles it. Three edits, for the verified dex:
+    tag the modern item type "2" is added instead and the same panel handles it. Four edits, for the verified dex:
 
       1. j.n(): a missing beauty-version tag reports version 3 (the oldest modern one) instead of -1. j.m() then
          returns 3, W1() is true and the app takes its modern beauty path (item type "2", sliders feed updateBeauty).
@@ -271,6 +271,13 @@ def patch_beauty_crash(decoded):
          if a remaining legacy branch ever adds that item.
       3. P.initView(): unsupported beauty types are skipped (continue the item loop) instead of throwing, so any
          other stale item the Lenovo camera capabilities may produce cannot crash the camera either.
+      4. P.initView(): when the item loop ends with no page at all, the modern beauty page (x4.r, the one item
+         type "2" gets) is added. On the front camera the capture mode adds only item type "4" (3D beauty), whose
+         page needs the beauty JSON that Xiaomi's HAL publishes in a vendor tag ("JSON is NULL unsupported! scene
+         is 4"); Lenovo CamX publishes none, edit 3 skips it and the pager was empty, so er(), getHeight() and the
+         other callers that read the current page threw IndexOutOfBoundsException (#213, 01-02). The page is added
+         only when the list is empty, so a mode that already has pages gets no duplicate. Like the rear camera's
+         page, its sliders set xiaomi.beauty.* keys the Lenovo HAL does not know.
     Returns the patched smali paths reloaded into the APK (they live in classes.dex and classes3.dex).
     """
     targets = (
@@ -281,6 +288,18 @@ def patch_beauty_crash(decoded):
         ('smali_classes3/com/android/camera/fragment/P.smali',
          '.method public final initView(Landroid/view/View;)V',
          '    if-eqz v12, :cond_13', '    if-eqz v12, :goto_2', ':goto_2'),
+        ('smali_classes3/com/android/camera/fragment/P.smali',
+         '.method public final initView(Landroid/view/View;)V',
+         '    new-instance v2, LS9/F5;',
+         '    invoke-virtual {v8}, Ljava/util/ArrayList;->isEmpty()Z\n'
+         '    move-result v10\n'
+         '    if-eqz v10, :tb710fu_beauty_pages\n'
+         '    new-instance v10, Lx4/r;\n'
+         '    invoke-direct {v10}, Lx4/r;-><init>()V\n'
+         '    invoke-virtual {v8, v10}, Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z\n'
+         '    :tb710fu_beauty_pages\n'
+         '    new-instance v2, LS9/F5;',
+         'invoke-direct {v1, v2, v8, v9}, Lcom/android/camera/fragment/j;-><init>('),
     )
     changed = []
     for rel, method_anchor, old, new, guard in targets:
