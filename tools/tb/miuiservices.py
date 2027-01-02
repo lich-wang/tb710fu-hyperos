@@ -39,7 +39,7 @@ others still apply; with none applied the jar stays as it is. framework.json say
 """
 import hashlib, os, re, shutil, zipfile
 
-from . import miuicamera
+from . import chromepreload, miuicamera
 from .sources import SourceError
 
 MARK = 'tb710fuSyncAospNightDisplay'
@@ -621,7 +621,7 @@ def patch_smali(smali):
     return smali, applied, skipped
 
 
-def build(jar, out_jar, work):
+def build(jar, out_jar, work, chrome_directory=None):
     """Patched copy of jar at out_jar; returns what happened (for framework.json). out_jar is only written when
     patched. The work directory is removed afterwards, also on failure."""
     src_sha = hashlib.sha256(open(jar, 'rb').read()).hexdigest()
@@ -649,6 +649,8 @@ def build(jar, out_jar, work):
 
         hits = class_hits(CLASS)
         if len(hits) != 1:
+            if chrome_directory:
+                raise SourceError('Chrome 预装：miui-services 的主补丁类缺失或不唯一')
             res['reason'] = f'{CLASS} 有 {len(hits)} 份（应为 1）'
             return res
         cls = os.path.join(dec, hits[0])
@@ -664,6 +666,16 @@ def build(jar, out_jar, work):
                 res['applied'].append('keyboardkeys')
             except Skip as e:
                 res['skipped']['keyboardkeys'] = str(e)
+        if chrome_directory:
+            pre_hits = class_hits(chromepreload.CLASS)
+            if len(pre_hits) != 1 or miuicamera._dex_of(pre_hits[0]) != miuicamera._dex_of(hits[0]):
+                raise SourceError('Chrome 预装：平台预装类缺失、不唯一或不在已核对的同一 dex，停止构建')
+            pre_path = os.path.join(dec, pre_hits[0])
+            pre_text = chromepreload.patch(open(pre_path, encoding='utf-8').read(), chrome_directory)
+            open(pre_path, 'w', encoding='utf-8').write(pre_text)
+            res['applied'].append('chrome-preinstall')
+            res['chrome_preinstall'] = {'strategy': chromepreload.STRATEGY,
+                                       'source': '/product/' + chrome_directory, 'target': '/data/app/'}
         if not res['applied']:
             res['reason'] = '；'.join(f'{k}：{v}' for k, v in res['skipped'].items())
             return res
@@ -680,6 +692,9 @@ def build(jar, out_jar, work):
                 raise SourceError(f'miui-services：重新打包后的 dex 里没有 {name} 的补丁标记')
         if 'keyboardkeys' in res['applied'] and KEYBOARD_MARK.encode() not in new:
             raise SourceError('miui-services：重新打包后的 dex 里没有 keyboardkeys 的补丁标记')
+        if chrome_directory and (chromepreload.MARK.encode() not in new or
+                                 ('/product/' + chrome_directory).encode() not in new):
+            raise SourceError('miui-services：重新打包后的 dex 里没有 Chrome 预装标记或路径')
         unaligned = os.path.join(work, 'unaligned.jar')
         miuicamera.repack(jar, unaligned, {dex: new}, drop=None, label='miui-services')
         aligned = os.path.join(work, 'aligned.jar')
