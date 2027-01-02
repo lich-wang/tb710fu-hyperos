@@ -519,7 +519,13 @@ def product_prop(lines, miext, keep_finddevice, debug):
     return out
 
 
-def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, with_face=True, trim=(), edge_apk=None):
+def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, with_face=True, trim=(), edge_apk=None,
+          chrome_apk=None):
+    if edge_apk and chrome_apk:
+        raise SourceError('--edge-apk 和 --chrome-apk 只能选一个')
+    chrome_input = None
+    if chrome_apk:
+        chrome_input = debloat.check_chrome(chrome_apk)  # fail before extracting or rebuilding any images
     if not xiaomi_dir:
         # finished imports only: glob skips the hidden temporary folders of an import in progress
         c = sorted(glob.glob(os.path.join(WORK, 'xiaomi', '*', 'xiaomi.json')), key=os.path.getmtime)
@@ -552,7 +558,8 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
     jar = os.path.join(fw, 'miui-services.jar')
     if not os.path.isfile(jar):
         raise SourceError('system_ext 里没有 framework/miui-services.jar：这个小米版本没核对过')
-    ms = miuiservices.build(jar, jar + '.tb710fu', os.path.join(out, 'miuiservices'))
+    ms = miuiservices.build(jar, jar + '.tb710fu', os.path.join(out, 'miuiservices'),
+                            chrome_directory=chrome_input['directory'] if chrome_input else None)
     if ms['patched']:
         os.replace(jar + '.tb710fu', jar)         # same path: keeps the official uid/gid/mode/SELinux label
         # compiled against the old dex (ART would refuse them and fall back to JIT), and the fs-verity metadata
@@ -567,6 +574,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         ms['removed'] = gone
         what = {'eyecare': '护眼模式 → AOSP 夜间显示（#122）', 'color': '色温 → AOSP 白点矩阵（#139）',
                 'expert': '色彩高级模式 R / G / B → AOSP 矩阵（#226，入口 miui.intent.action.SCREEN_EXPERT）',
+                'chrome-preinstall': 'Chrome 使用平台 legacy 预装流程复制到 /data/app/（#287）',
                 'keyboardkeys': '原装键盘分屏/放大窗口键：KEYCODE_WINDOW → 原生向左分屏、'
                                 'KEYCODE_FULLSCREEN → 原生放大窗口（#188）'}
         changes['system_ext'].append('framework/miui-services.jar：' + '；'.join(what[n] for n in ms['applied'])
@@ -926,7 +934,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         raise SourceError('product 里没有 app/Updater/Updater.apk：这个小米版本没核对过，系统更新的位置变了')
     rmtree(upd)
     changes['product'].append('去掉 app/Updater（系统自带更新：会下载小米平板 8 的整包，#49）')
-    # Optional trimming (framework --debloat) and Edge in place of the Xiaomi browser (--edge-apk); off by default.
+    # Optional trimming and a replacement browser; both are off by default.
     trimmed = debloat.apply(P, trim, rmtree) if trim else {}
     for g, r in trimmed.items():
         if r['removed']:
@@ -938,6 +946,14 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
         changes['product'].append(f'{debloat.EDGE_DIR}：Microsoft Edge {edge["version"]}（签名 {edge["signer_sha256"][:16]}…，'
                                   f'第一次开机装成普通应用，可卸载、可在应用商店更新）'
                                   + ('；去掉小米浏览器 ' + debloat.BROWSER_DIR if edge['browser_removed'] else ''))
+    chrome = debloat.add_chrome(P, meta, chrome_apk, rmtree) if chrome_apk else None
+    if chrome:
+        if chrome['directory'] != chrome_input['directory'] or 'chrome_preinstall' not in ms:
+            raise SourceError('Chrome 组件与预装补丁目录不一致，停止构建')
+        chrome['preinstall'] = ms['chrome_preinstall']
+        changes['product'].append(f'{chrome["directory"]}：Google Chrome {chrome["version"]}（签名 {chrome["signer_sha256"][:16]}…，'
+                                  f'第一次开机装成普通应用，可卸载）'
+                                  + ('；去掉小米浏览器 ' + debloat.BROWSER_DIR if chrome['browser_removed'] else ''))
     if not keep_finddevice:
         shutil.rmtree(os.path.join(P.root, 'priv-app', 'MIUIFindDeviceCN'), ignore_errors=True)
         changes['product'].append('去掉 priv-app/MIUIFindDeviceCN（开机向导用）')
@@ -952,7 +968,7 @@ def build(xiaomi_dir=None, keep_finddevice=True, debug=False, face_apk=None, wit
 
     # images
     res = {'xiaomi': xiaomi_dir, 'version': info['version'], 'find_device': keep_finddevice, 'debug': debug,
-           'debloat': trimmed, 'edge': edge,
+           'debloat': trimmed, 'edge': edge, 'chrome': chrome,
            'changes': changes, 'fps144': bool(fps144), 'face_unlock': bool(face_src), 'miuicamera': where, 'miuiservices': ms, 'miuiinput': mi, 'penrate': pr, 'audiorotation': ar, 'stylusids': si, 'penhaptic': ph, 'keyboardled': led, 'devicespecs': ds,
            'aikeyzh': {'apk': aikeyzh.APK, 'target': aikeyzh.TARGET, 'strings': len(aikeyzh.LABELS),
                        'settings_apk': aikeyzh.SETTINGS_APK, 'settings_target': aikeyzh.SETTINGS_TARGET,

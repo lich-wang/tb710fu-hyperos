@@ -127,6 +127,42 @@ def check_abl(data):
     return res
 
 
+def mbn_metadata(data):
+    """Common + QTI + OEM metadata of a Qualcomm signed ELF's hash segment (MBN v6 / v7 header), or None.
+
+    The common metadata carries the anti-rollback version the XBL compares, so two images with the same bytes
+    here are accepted or refused by the same XBL alike (#96, #257)."""
+    try:
+        if data[:4] != b'\x7fELF' or data[4] not in (1, 2):
+            return None
+        if data[4] == 2:
+            phoff, = struct.unpack_from('<Q', data, 0x20)
+            phentsize, phnum = struct.unpack_from('<HH', data, 0x36)
+        else:
+            phoff, = struct.unpack_from('<I', data, 0x1c)
+            phentsize, phnum = struct.unpack_from('<HH', data, 0x2a)
+        hashes = []
+        for i in range(phnum):
+            h = phoff + i * phentsize
+            if data[4] == 2:
+                flags, off, size = struct.unpack_from('<I', data, h + 4)[0], *struct.unpack_from('<Q', data, h + 8), \
+                    struct.unpack_from('<Q', data, h + 32)[0]
+            else:
+                off, size, flags = (struct.unpack_from('<I', data, h + 4)[0], struct.unpack_from('<I', data, h + 16)[0],
+                                    struct.unpack_from('<I', data, h + 24)[0])
+            if (flags >> 24) & 7 == 2:                  # segment type 2: the hash segment
+                hashes.append((off, size))
+        if len(hashes) != 1:
+            return None
+        off, size = hashes[0]
+        version, common, qti, oem = struct.unpack_from('<4I', data, off + 4)
+        if version not in (6, 7) or 40 + common + qti + oem > size or off + size > len(data):
+            return None
+        return bytes(data[off + 40:off + 40 + common + qti + oem])
+    except (struct.error, IndexError):
+        return None
+
+
 def image_version(data):
     """QC_IMAGE_VERSION_STRING of a Qualcomm firmware image, if any."""
     m = re.search(rb'QC_IMAGE_VERSION_STRING=([\x20-\x7e]{3,80})', data)
