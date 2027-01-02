@@ -445,7 +445,7 @@ base、chrome、on_demand、config.zh 四组件均自动安装到 `/data/app/`�
       项类型 `"2"` 用的那页）。④ 是为前摄（2027-01-02 真机复现）：拍照模式在前摄只加项类型 `"4"`（3D 美颜），它的页面要
       小米 HAL 在 vendor tag 里给的美颜 JSON（日志 `JSON is NULL unsupported! scene is 4`），联想 CamX 没有，③ 把它跳过后
       分页为空，`P.er()`、`P.getHeight()`（平板布局）等读当前页的地方抛 `IndexOutOfBoundsException`，前摄点美颜必崩。
-      只在分页为空时补，已有分页的模式不会多一页。四类改动的 smali 都在 `classes.dex` / `classes3.dex`，打包时都会换回。
+      只在一页都没生成时补，已有分页的模式不会多一页；限制：`P.er()`/`ig()` 按项在列表里的位置取页，一个模式若有多项且全被跳过仍会越界（只覆盖前摄这种单项的情况）。四类改动的 smali 都在 `classes.dex` / `classes3.dex`，打包时都会换回。
       真机（2027-01-02，adb 装更新版）：后摄切前摄点美颜出现「美颜」滑杆、拖动后 `updateBeauty` 里 `ss` 跟着变、拍照保存成功，
       再切回后摄点美颜正常，全程无崩溃。真机（OS4.0.14.0，2026-12-27）：拍照、人像里点美颜面板都正常打开，滑杆值会出现在
       `updateBeauty` 日志（如 `ss: 85`），拍照成功。**限制**：小米自己的美颜算法在 vendor HAL 里，联想 HAL 不认

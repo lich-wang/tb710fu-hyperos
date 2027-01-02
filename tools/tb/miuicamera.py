@@ -276,8 +276,11 @@ def patch_beauty_crash(decoded):
          page needs the beauty JSON that Xiaomi's HAL publishes in a vendor tag ("JSON is NULL unsupported! scene
          is 4"); Lenovo CamX publishes none, edit 3 skips it and the pager was empty, so er(), getHeight() and the
          other callers that read the current page threw IndexOutOfBoundsException (#213, 01-02). The page is added
-         only when the list is empty, so a mode that already has pages gets no duplicate. Like the rear camera's
-         page, its sliders set xiaomi.beauty.* keys the Lenovo HAL does not know.
+         only when no page was produced, so a mode that already has pages gets no duplicate. The anchor is the
+         loop-exit label and the line after it (v10, the loop's scratch register, is dead there). Limit: er() and
+         ig() use the item's position as the page index, so a mode with several items that are all skipped would
+         still read past the single page; only one-item lists (the front camera's) are covered. Like the rear
+         camera's page, its sliders set xiaomi.beauty.* keys the Lenovo HAL does not know.
     Returns the patched smali paths reloaded into the APK (they live in classes.dex and classes3.dex).
     """
     targets = (
@@ -290,7 +293,8 @@ def patch_beauty_crash(decoded):
          '    if-eqz v12, :cond_13', '    if-eqz v12, :goto_2', ':goto_2'),
         ('smali_classes3/com/android/camera/fragment/P.smali',
          '.method public final initView(Landroid/view/View;)V',
-         '    new-instance v2, LS9/F5;',
+         '    :cond_14\n    new-instance v2, LS9/F5;',
+         '    :cond_14\n'
          '    invoke-virtual {v8}, Ljava/util/ArrayList;->isEmpty()Z\n'
          '    move-result v10\n'
          '    if-eqz v10, :tb710fu_beauty_pages\n'
