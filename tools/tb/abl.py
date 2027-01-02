@@ -61,8 +61,9 @@ UNANALYSED = {
 # Lenovo's own (AVB key blob sha256 7b34b551…, sha1 below) and testkey_rsa4096.
 LENOVO_KEY_SHA1 = '8fcb864f11f53ed11284615fb67685522085d3a2'
 TESTKEY_SHA1 = '2597c218aae470a130f61162feaae70afd97f011'
-# sha256 of the MBN v7 common + OEM metadata of the pinned 279 ABL (avb.mbn_metadata): it carries the anti-rollback
-# version. The stock 495 / 519 ABLs have the same bytes (#96, #257), so an XBL that accepts them accepts the 279 one.
+# sha256 of the MBN v7 common + QTI + OEM metadata of the pinned 279 ABL (avb.mbn_metadata; QTI is empty): it carries
+# the anti-rollback version. The stock 495 / 519 ABLs have the same bytes (#96, #257), so an XBL that accepts them
+# should accept the 279 one too (inferred; shown on the 519 tablet of #86).
 PINNED_MBN_METADATA = '54453ee588544732040e0eb315634051ee546d6714becacca71c6361d0625464'
 
 
@@ -73,8 +74,8 @@ def structural(res, data):
         return ('里面的公钥不是已分析过的联想原厂 abl 那两把（联想 7B34B551… + testkey_rsa4096）：'
                 + '、'.join(k['name'] or k['sha1'][:16] + '…' for k in res['keys']))
     if 'LENOVO' not in res['signer']:
-        return f'abl 镜像的签名证书不是 LENOVO（{"、".join(res["signer"]) or "读不到"}）'
-    md = avb.mbn_metadata(data.rstrip(b'\0'))
+        return f'abl 镜像里找不到 LENOVO 证书名（{"、".join(res["signer"]) or "读不到"}）'
+    md = avb.mbn_metadata(data[:avb.elf_extent(data)])
     if md is None:
         return '读不到 abl 哈希段的 MBN 元数据（防回滚版本）'
     if sha256(md) != PINNED_MBN_METADATA:
@@ -102,7 +103,7 @@ def classify(data):
         if why is None:
             res.update(trusts_testkey=False, replace=True, structural=True, error=None,
                        known='联想官方原厂（没收录的版本，按结构认出）',
-                       effective='联想自己的密钥（推测：按结构认出——只有联想 7B34B551… 和测试公钥副本，签名证书 LENOVO，'
+                       effective='联想自己的密钥（推测：按结构认出——只有联想 7B34B551… 和测试公钥副本，含 LENOVO 证书名，'
                                  '防回滚元数据和 279 abl 相同，与已分析过的 495 / 519 / 2.5.x 一样；没做有效密钥分析）')
         else:
             res['error'] += f'（{why}）'
